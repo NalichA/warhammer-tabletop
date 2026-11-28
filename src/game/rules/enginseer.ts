@@ -103,6 +103,8 @@ export function blessingFnpByModel(u: UnitState): Record<string, number> | undef
  * (Enginseer), or Belisarius Cawl within 3″ of another friendly ADEPTUS MECHANICUS unit (Mechanicus Bodyguard). */
 export function loneOperative(s: GameState, u: UnitState): boolean {
   if (cawlLoneOperative(s, u)) return true
+  // Lone Operative of the datasheet (Ghostkeel): always, unless it is part of an attached unit
+  if (hasAbility(u, 'loneOperative') && !u.attached?.length && !isDestroyed(u)) return true
   if (u.attached?.length || !hasAbility(u, 'enginseer') || isDestroyed(u)) return false
   return s.units.some((x) => x.owner === u.owner && x.id !== u.id && !isDestroyed(x) && hasKeyword(x, 'VEHICLE') && hasKeyword(x, AM) && unitDistance(u, x) <= ENGINSEER_VEHICLE_RANGE + EPS)
 }

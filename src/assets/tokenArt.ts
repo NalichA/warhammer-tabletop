@@ -13,6 +13,7 @@ export const BLUEPRINT_LINE = {
   adeptus_mechanicus: '#f0b24a',
   adeptus_custodes: '#fde68a',
   chaos_space_marines: '#ff6b5a',
+  tau_empire: '#7fd3ff',
 } as const
 const PAPER = '#0a1f3a'
 
@@ -924,6 +925,200 @@ const chaosRhino = () => csm(`${tracks(CHAOS)}
   <rect x="26" y="38" width="30" height="24" rx="3" ${f(CHAOS, 0.3)}/><line x1="41" y1="38" x2="41" y2="62" opacity="0.6"/>
   <rect x="60" y="44" width="10" height="12" rx="2" ${f(CHAOS, 0.4)}/><line x1="70" y1="47" x2="82" y2="47"/><line x1="70" y1="53" x2="82" y2="53"/>`)
 
+// ---------------------------------------------------------------- T'au Empire
+// Sky-blue line work with ochre sensor lenses: smooth domed helmets with a visor slit, angular plates and long pulse guns;
+// blocky battlesuits with jetpacks; sloped grav-tanks on engine pods; the Kroot are gaunt quilled avians.
+
+const TAU = BLUEPRINT_LINE.tau_empire
+const OCHRE = '#f2a65a'
+const oc = (o = 0.55) => `fill="${OCHRE}" fill-opacity="${o}"`
+const tau = (figure: string) => base(TAU, figure, false)
+
+/** Domed helmet at (x, 50) from above: a rounded wedge sloping down to the face, the ochre visor slit across the front;
+ * `spike` adds the sensor antenna of a Shas'ui standing out from the side of the dome. */
+function tauHelm(x: number, spike = false): string {
+  return `<path d="M${x - 7} 44.5 Q${x - 8} 50 ${x - 7} 55.5 Q${x} 58 ${x + 5} 55 Q${x + 9} 50 ${x + 5} 45 Q${x} 42 ${x - 7} 44.5 Z" ${f(TAU, 0.28)}/>`
+    + `<path d="M${x + 4.5} 46 Q${x + 7} 50 ${x + 4.5} 54" fill="none" stroke="${OCHRE}" stroke-width="2"/>`
+    + `<path d="M${x - 5} 47 Q${x + 1} 50 ${x - 5} 53" fill="none" opacity="0.5" stroke-width="1"/>`
+    + (spike ? `<path d="M${x - 1} 44 L${x + 4} 33" fill="none" stroke-width="1.6"/><circle cx="${x + 4}" cy="33" r="2" ${oc(0.9)}/>` : '')
+}
+
+/** An angular shoulder plate centred on (x, y), its outer edge curved; `s` scales it. */
+const tauPad = (x: number, y: number, s = 1) => {
+  const p = (dx: number, dy: number) => `${n1(x + dx * s)} ${n1(y + dy * s)}`
+  return `<path d="M${p(-7, -6)} L${p(6, -5)} Q${p(9, 0)} ${p(6, 5)} L${p(-7, 6)} Q${p(-9, 0)} ${p(-7, -6)} Z" ${f(TAU, 0.2)}/>`
+    + `<line x1="${n1(x - 2 * s)}" y1="${n1(y - 5 * s)}" x2="${n1(x - 2 * s)}" y2="${n1(y + 5 * s)}" opacity="0.5"/>`
+}
+
+type TauGun = 'pulseRifle' | 'carbine' | 'blaster' | 'rail' | 'ion'
+
+/** Infantry guns held low on the right, the muzzle facing +x: the long pulse rifle, the shorter carbine with its grenade launcher, the
+ * short pulse blaster with a wide flared muzzle, the very long thin rail rifle with a scope, and the ion rifle with coils along the barrel. */
+const tauGun = (g: TauGun): string => ({
+  pulseRifle: `<rect x="54" y="54" width="20" height="8" rx="2.5" ${f(TAU, 0.35)}/><rect x="74" y="56.5" width="16" height="3" ${f(TAU, 0.35)}/><rect x="88" y="55.5" width="5" height="5" rx="1" ${f(TAU, 0.45)}/>`,
+  carbine: `<rect x="54" y="54" width="18" height="8" rx="2.5" ${f(TAU, 0.35)}/><rect x="72" y="56.5" width="12" height="3" ${f(TAU, 0.35)}/><rect x="60" y="62" width="16" height="4" rx="2" ${f(TAU, 0.3)}/>`,
+  blaster: `<rect x="54" y="53.5" width="16" height="9" rx="3" ${f(TAU, 0.35)}/><path d="M70 54 L84 51 V65 L70 62 Z" ${f(TAU, 0.4)}/><path d="M76 53 V63" stroke-width="1"/><line x1="85" y1="52.5" x2="85" y2="63.5" stroke="${OCHRE}" stroke-width="2"/>`,
+  rail: `<rect x="52" y="55" width="14" height="7" rx="2.5" ${f(TAU, 0.35)}/><line x1="66" y1="58.5" x2="94" y2="58.5" stroke-width="2"/><rect x="56" y="50" width="12" height="3.5" rx="1.5" ${f(TAU, 0.4)}/><circle cx="94" cy="58.5" r="1.6" ${oc(0.9)}/>`,
+  ion: `<rect x="54" y="54" width="14" height="8" rx="2.5" ${f(TAU, 0.35)}/><rect x="68" y="56" width="22" height="4" ${f(TAU, 0.3)}/>`
+    + [73, 79, 85].map((x) => `<ellipse cx="${x}" cy="58" rx="1.6" ry="4.2" ${oc(0.6)}/>`).join(''),
+})[g]
+
+/** Fire Warrior from above: a power pack, a slim torso, angular shoulder plates and the domed helm. `spike` marks the Shas'ui;
+ * `breacher` swaps the pack for the round field amplifier; `pathfinder` wears lighter plate (small pads, a dashed recon cloak, no pack). */
+function fireWarrior(gear: TauGun, o: { spike?: boolean; breacher?: boolean; pathfinder?: boolean } = {}): string {
+  const back = o.pathfinder
+    ? `<path d="M38 28 Q22 34 20 50 Q22 66 38 72" ${f(TAU, 0.08)} stroke-dasharray="3 2"/>`
+    : o.breacher
+      ? `<circle cx="30" cy="50" r="8" ${f(TAU, 0.25)}/><circle cx="30" cy="50" r="3.5" ${oc(0.5)}/><path d="M24 44 L36 56 M24 56 L36 44" fill="none" opacity="0.4" stroke-width="1"/>`
+      : `<rect x="26" y="40" width="10" height="20" rx="3" ${f(TAU, 0.25)}/><path d="M28 45 H34 M28 55 H34" fill="none" opacity="0.5"/>`
+  const s = o.pathfinder ? 0.75 : 1
+  return tau(back + `<ellipse cx="45" cy="50" rx="${o.pathfinder ? 10.5 : 12}" ry="16" ${f(TAU)}/><path d="M38 44 Q42 50 38 56" fill="none" opacity="0.5"/>`
+    + tauPad(44, 34, s) + tauPad(44, 66, s) + tauHelm(55, o.spike) + tauGun(gear))
+}
+
+/** Cadre Fireblade: a veteran in Fire Warrior plate with larger pads and no helmet; the bare head with a topknot tied at the back,
+ * a markerlight monocle and the pulse rifle. */
+const cadreFireblade = () => tau(`<rect x="26" y="40" width="10" height="20" rx="3" ${f(TAU, 0.25)}/>
+  <ellipse cx="45" cy="50" rx="12" ry="16" ${f(TAU)}/><path d="M38 44 Q42 50 38 56" fill="none" opacity="0.5"/>${tauPad(44, 34, 1.15)}${tauPad(44, 66, 1.15)}
+  <circle cx="56" cy="50" r="6" ${f(TAU, 0.12)}/><path d="M59 45.5 Q62.5 50 59 54.5" fill="none" stroke-width="1.2" opacity="0.7"/>
+  <path d="M50 50 Q44 46 38 49 Q42 51 36 54" fill="none" stroke-width="1.8"/><circle cx="50.5" cy="50" r="2.8" ${f(TAU, 0.45)}/>
+  <circle cx="60" cy="47" r="1.9" fill="${OCHRE}" stroke="none"/>${tauGun('pulseRifle')}`)
+
+/** Ethereal (40 mm): long layered robes with a sash, the tall crested headdress swept back over the shoulders, a small brow gem,
+ * and the honour stave held across with a disc at its head. */
+const ethereal = () => tau(`<path d="M48 18 Q14 20 10 50 Q14 80 48 82 L36 50 Z" ${f(TAU, 0.2)}/><path d="M22 32 Q30 50 22 68 M30 26 Q38 50 30 74" fill="none" opacity="0.45"/>
+  <ellipse cx="46" cy="50" rx="12" ry="17" ${f(TAU, 0.25)}/><path d="M38 36 L54 64" fill="none" stroke="${OCHRE}" stroke-width="2.2" opacity="0.8"/>
+  <path d="M60 50 Q56 42.5 46 44 L24 47 Q19 50 24 53 L46 56 Q56 57.5 60 50 Z" ${f(TAU, 0.3)}/><path d="M26 50 H52" fill="none" opacity="0.5" stroke-width="1"/>
+  <circle cx="58" cy="50" r="5.5" ${f(TAU, 0.3)}/><circle cx="61.5" cy="50" r="1.5" fill="${OCHRE}" stroke="none"/>
+  <line x1="38" y1="80" x2="76" y2="26" stroke-width="2.4"/><circle cx="78" cy="23" r="5.5" ${f(TAU, 0.35)}/><circle cx="78" cy="23" r="2.2" ${oc(0.8)}/>
+  <path d="M71 26 L66 21 M81 30 L84 36" fill="none" stroke-width="1.6"/>`)
+
+/** Stealth battlesuit (32 mm): a slim angular suit inside the dashed shimmer of its cloaking field, a small jetpack, a single round sensor head
+ * with an ochre lens and the arm gun (a three-barrelled burst cannon, or a fusion blaster with a lit muzzle); `leader` (Shas'vre) adds an
+ * antenna and a marker lens on the shoulder. */
+function stealthSuit(gun: 'burst' | 'fusion', leader = false): string {
+  const weapon = gun === 'burst'
+    ? `<rect x="54" y="56" width="20" height="9" rx="2.5" ${f(TAU, 0.35)}/><path d="M74 57.5 H90 M74 60.5 H90 M74 63.5 H90" fill="none" stroke-width="1.4"/><rect x="86" y="56" width="3.5" height="9" ${f(TAU, 0.45)}/>`
+    : `<rect x="54" y="55" width="18" height="11" rx="3" ${f(TAU, 0.35)}/><path d="M72 56 L83 54.5 V66.5 L72 65 Z" ${f(TAU, 0.4)}/><line x1="84.5" y1="55" x2="84.5" y2="66" stroke="${OCHRE}" stroke-width="2.2"/>`
+  return tau(`<circle cx="46" cy="50" r="35" fill="none" stroke-dasharray="1.5 3.5" opacity="0.55"/>
+    <rect x="24" y="38" width="10" height="24" rx="3" ${f(TAU, 0.25)}/><path d="M23 42 L15 40 M23 58 L15 60" fill="none" stroke-dasharray="2 2" opacity="0.6"/>
+    <path d="M32 34 L50 33 L57 42 V58 L50 67 L32 66 L28 50 Z" ${f(TAU)}/><path d="M36 42 H50 M36 58 H50" fill="none" opacity="0.5"/>
+    <rect x="37" y="23" width="13" height="10" rx="2.5" ${f(TAU, 0.2)}/><rect x="37" y="67" width="13" height="10" rx="2.5" ${f(TAU, 0.2)}/>
+    <circle cx="58" cy="50" r="6" ${f(TAU, 0.3)}/><circle cx="60.5" cy="50" r="2.4" fill="${OCHRE}" stroke="none"/>
+    ${leader ? `<path d="M55 45 L45 37" fill="none" stroke-width="1.5"/><circle cx="45" cy="37" r="1.8" ${oc(0.85)}/><circle cx="46" cy="28" r="2.4" ${oc(0.7)}/>` : ''}
+    ${weapon}`)
+}
+
+type SuitGun = 'plasma' | 'missiles' | 'burst' | 'flamer' | 'fusion'
+
+/** A battlesuit arm weapon on the axis y, from x0 forward: a plasma rifle with coolant cells, a missile pod with its tube mouths, a burst cannon
+ * with three barrels, a flamer with a flared nozzle or a fusion blaster with ribs and a lit muzzle. */
+function suitGun(g: SuitGun, y: number, x0 = 54): string {
+  const x = (d: number) => x0 + d
+  return {
+    plasma: `<rect x="${x0}" y="${y - 4}" width="28" height="8" rx="2" ${f(TAU, 0.35)}/><circle cx="${x(9)}" cy="${y}" r="3.2" ${oc(0.5)}/><circle cx="${x(18)}" cy="${y}" r="3.2" ${oc(0.5)}/><line x1="${x(28)}" y1="${y}" x2="${x(34)}" y2="${y}" stroke-width="3"/>`,
+    missiles: `<rect x="${x0}" y="${y - 7}" width="24" height="14" rx="2.5" ${f(TAU, 0.35)}/>`
+      + [[14, -3], [20, -3], [14, 3], [20, 3]].map(([dx, dy]) => `<circle cx="${x(dx)}" cy="${y + dy}" r="2" ${oc(0.5)}/>`).join(''),
+    burst: `<rect x="${x0}" y="${y - 5}" width="20" height="10" rx="3" ${f(TAU, 0.35)}/><path d="M${x(20)} ${y - 3} H${x(34)} M${x(20)} ${y} H${x(34)} M${x(20)} ${y + 3} H${x(34)}" fill="none" stroke-width="1.4"/><rect x="${x(31)}" y="${y - 4.5}" width="3.5" height="9" ${f(TAU, 0.45)}/>`,
+    flamer: `<rect x="${x0}" y="${y - 4}" width="20" height="8" rx="3" ${f(TAU, 0.35)}/><path d="M${x(20)} ${y - 4} L${x(30)} ${y - 7} V${y + 7} L${x(20)} ${y + 4} Z" ${f(TAU, 0.45)}/><path d="M${x(32)} ${y - 6} Q${x(36)} ${y} ${x(32)} ${y + 6}" fill="none" stroke-dasharray="2 1.5"/>`,
+    fusion: `<rect x="${x0}" y="${y - 5}" width="16" height="10" rx="3" ${f(TAU, 0.35)}/><path d="M${x(16)} ${y - 6} L${x(27)} ${y - 7.5} V${y + 7.5} L${x(16)} ${y + 6} Z" ${f(TAU, 0.4)}/><path d="M${x(20)} ${y - 6.5} V${y + 6.5} M${x(23.5)} ${y - 7} V${y + 7}" fill="none" stroke-width="1"/><line x1="${x(28.5)}" y1="${y - 6.5}" x2="${x(28.5)}" y2="${y + 6.5}" stroke="${OCHRE}" stroke-width="2.2"/>`,
+  }[g]
+}
+
+/** Crisis-pattern battlesuit from above: a jetpack with two ochre-lit thrusters, a blocky chest, square shoulder blocks and the low head sensor
+ * block with its lens; the arm weapons sit on y 30 and 70. A Commander adds a crest swept back from the head and side antennae; `heavy`
+ * (Enforcer) adds bigger shoulder blocks and a second chest plate; `coldstar` swaps the jetpack for the big winged thruster pack. */
+function battlesuit(top: SuitGun, bottom: SuitGun, o: { commander?: boolean; heavy?: boolean; coldstar?: boolean } = {}): string {
+  const pack = o.coldstar
+    ? `<path d="M32 38 L16 22 L10 28 L22 44 Z M32 62 L16 78 L10 72 L22 56 Z" ${f(TAU, 0.25)}/><rect x="16" y="39" width="18" height="22" rx="4" ${f(TAU, 0.3)}/>
+       <circle cx="20" cy="44.5" r="3.6" ${oc(0.6)}/><circle cx="20" cy="55.5" r="3.6" ${oc(0.6)}/><circle cx="13" cy="25" r="2.4" ${oc(0.6)}/><circle cx="13" cy="75" r="2.4" ${oc(0.6)}/>
+       <path d="M16 44.5 H7 M16 55.5 H7" fill="none" stroke-dasharray="2 2" opacity="0.6"/>`
+    : `<rect x="20" y="36" width="14" height="28" rx="3" ${f(TAU, 0.25)}/><circle cx="24" cy="42" r="3.6" ${oc(0.5)}/><circle cx="24" cy="58" r="3.6" ${oc(0.5)}/>
+       <path d="M20 42 L10 40 M20 58 L10 60" fill="none" stroke-dasharray="2 2" opacity="0.6"/>`
+  const sh = o.heavy ? { x: 33, w: 23, y0: 15, h: 18 } : { x: 36, w: 19, y0: 19, h: 14 }
+  const shoulders = `<rect x="${sh.x}" y="${sh.y0}" width="${sh.w}" height="${sh.h}" rx="3" ${f(TAU, 0.2)}/><rect x="${sh.x}" y="${100 - sh.y0 - sh.h}" width="${sh.w}" height="${sh.h}" rx="3" ${f(TAU, 0.2)}/>`
+  const crest = o.commander
+    ? `<path d="M60 50 L38 47 L42 50 L38 53 Z" ${oc(0.45)}/><path d="M58 45 L50 39 M58 55 L50 61" fill="none" stroke-width="1.4"/>`
+    : ''
+  return tau(`${pack}${shoulders}
+    <path d="M30 33 L54 32 L63 40 V60 L54 68 L30 67 L26 50 Z" ${f(TAU, o.heavy ? 0.3 : 0.22)}/><path d="M34 40 H52 M34 60 H52" fill="none" opacity="0.5"/>
+    ${o.heavy ? `<path d="M36 37 L50 37 L56 44 V56 L50 63 L36 63" fill="none" stroke-dasharray="2 1.5" opacity="0.7"/>` : ''}
+    <rect x="55" y="44" width="12" height="12" rx="3" ${f(TAU, 0.3)}/><circle cx="64" cy="50" r="2.2" fill="${OCHRE}" stroke="none"/>${crest}
+    ${suitGun(top, 30)}${suitGun(bottom, 70)}`)
+}
+
+/** Broadside (60 mm): a squat, broad suit on wide feet, heavy shoulder blocks carrying the twin heavy rail barrels over both shoulders,
+ * a back pack and the low head sensor. */
+const broadside = () => tau(`<rect x="12" y="28" width="16" height="13" rx="3" ${f(TAU, 0.15)}/><rect x="12" y="59" width="16" height="13" rx="3" ${f(TAU, 0.15)}/>
+  <rect x="20" y="38" width="12" height="24" rx="3" ${f(TAU, 0.25)}/>
+  <path d="M26 30 L56 28 L65 38 V62 L56 72 L26 70 L22 50 Z" ${f(TAU)}/><path d="M30 40 H54 M30 60 H54" fill="none" opacity="0.5"/>
+  ${[21, 79].map((y) => `<rect x="28" y="${y - 6}" width="30" height="12" rx="3" ${f(TAU, 0.3)}/><rect x="58" y="${y - 2.5}" width="26" height="5" rx="1.5" ${f(TAU, 0.35)}/>`
+    + `<line x1="60" y1="${y}" x2="82" y2="${y}" stroke-width="1" stroke-dasharray="3 2" opacity="0.7"/><circle cx="85" cy="${y}" r="1.8" ${oc(0.85)}/>`).join('')}
+  <rect x="57" y="44" width="11" height="12" rx="3" ${f(TAU, 0.3)}/><circle cx="65" cy="50" r="2.2" fill="${OCHRE}" stroke="none"/>`)
+
+/** Ghostkeel (90 mm): a big hunched suit under its cloak-like stealth fin (a swept, dashed shroud over the back), a forward wedge sensor head,
+ * the fusion collider above, twin flamers below and two stealth drones hovering behind. */
+const ghostkeel = () => tau(`${[28, 72].map((y) => `<circle cx="17" cy="${y}" r="5" ${f(TAU, 0.15)} stroke-dasharray="2 1.5"/><circle cx="17" cy="${y}" r="1.6" fill="${OCHRE}" stroke="none"/>`).join('')}
+  <path d="M60 30 Q36 16 14 38 Q22 50 14 62 Q36 84 60 70 Z" ${f(TAU, 0.12)} stroke-dasharray="3 2"/><path d="M24 40 Q30 50 24 60 M34 34 Q40 50 34 66" fill="none" opacity="0.45"/>
+  <path d="M28 36 L52 32 L62 42 V58 L52 68 L28 64 Q24 50 28 36 Z" ${f(TAU, 0.25)}/>
+  <path d="M34 22 L56 21 L60 33 L38 35 Z" ${f(TAU, 0.2)}/><path d="M34 78 L56 79 L60 67 L38 65 Z" ${f(TAU, 0.2)}/>
+  <path d="M58 43 L73 46.5 L77 50 L73 53.5 L58 57 Z" ${f(TAU, 0.3)}/><circle cx="71" cy="50" r="2.4" fill="${OCHRE}" stroke="none"/>
+  <rect x="56" y="22" width="20" height="12" rx="3" ${f(TAU, 0.35)}/><circle cx="66" cy="28" r="3.6" ${oc(0.55)}/><path d="M76 23 L86 21.5 V34.5 L76 33 Z" ${f(TAU, 0.4)}/>
+  <rect x="56" y="66" width="18" height="12" rx="3" ${f(TAU, 0.35)}/><path d="M74 66.5 L83 65 V71 L74 71.5 Z M74 72.5 L83 73 V79 L74 77.5 Z" ${f(TAU, 0.45)}/>`)
+
+/** Riptide (105 mm): a huge suit; a broad jetpack with two big thrusters, the chest with the glowing nova reactor, a small crested head,
+ * the heavy burst cannon on the upper arm and the big curved shield across the front of the lower arm. */
+const riptide = () => tau(`<path d="M30 30 L16 26 L11 36 V64 L16 74 L30 70 Z" ${f(TAU, 0.22)}/>
+  <circle cx="19" cy="38" r="5" ${f(TAU, 0.3)}/><circle cx="19" cy="38" r="2.4" ${oc(0.7)}/><circle cx="19" cy="62" r="5" ${f(TAU, 0.3)}/><circle cx="19" cy="62" r="2.4" ${oc(0.7)}/>
+  <rect x="30" y="14" width="26" height="17" rx="4" ${f(TAU, 0.22)}/><rect x="30" y="69" width="26" height="17" rx="4" ${f(TAU, 0.22)}/>
+  <path d="M26 30 L54 28 L64 38 V62 L54 72 L26 70 L22 50 Z" ${f(TAU)}/><path d="M30 38 H52 M30 62 H52" fill="none" opacity="0.5"/>
+  <circle cx="42" cy="50" r="7.5" ${oc(0.3)}/><circle cx="42" cy="50" r="3.6" ${oc(0.75)}/>
+  <rect x="56" y="44" width="11" height="12" rx="3" ${f(TAU, 0.3)}/><circle cx="64" cy="50" r="2.2" fill="${OCHRE}" stroke="none"/><path d="M58 50 L50 48.5 L50 51.5 Z" ${oc(0.5)}/>
+  <rect x="52" y="22" width="18" height="14" rx="3" ${f(TAU, 0.35)}/><path d="M70 24.5 H86 M70 28 H86 M70 31.5 H86" fill="none" stroke-width="1.6"/><rect x="83" y="23" width="4" height="10.5" ${f(TAU, 0.45)}/>
+  <rect x="50" y="64" width="14" height="12" rx="3" ${f(TAU, 0.3)}/>
+  <path d="M64 54 Q82 68 68 90 L76 88 Q92 66 72 52 Z" ${f(TAU, 0.4)}/><path d="M69 57 Q84 68 72 85" fill="none" stroke-dasharray="2 2" opacity="0.7"/>`)
+
+/** T'au grav-tank hull from above: a smooth teardrop body sloping to a rounded nose, panel lines, and two engine pods on pylons at the rear
+ * sides with ochre fans. */
+const tauHull = () => `<path d="M30 30 L32 22 M30 70 L32 78" fill="none" stroke-width="2.4"/>
+  <rect x="18" y="12" width="26" height="11" rx="5.5" ${f(TAU, 0.3)}/><circle cx="25" cy="17.5" r="3" ${oc(0.6)}/><rect x="18" y="77" width="26" height="11" rx="5.5" ${f(TAU, 0.3)}/><circle cx="25" cy="82.5" r="3" ${oc(0.6)}/>
+  <path d="M14 40 Q14 28 28 26 L62 30 Q90 38 92 50 Q90 62 62 70 L28 74 Q14 72 14 60 Z" ${f(TAU)}/>
+  <path d="M22 34 Q50 32 80 44 M22 66 Q50 68 80 56" fill="none" opacity="0.45"/>`
+
+/** Hammerhead: the grav-tank hull, a turret set back on the hull and the long railgun reaching past the nose. */
+const hammerhead = () => tau(`${tauHull()}
+  <path d="M24 40 L44 38 L52 44 V56 L44 62 L24 60 Z" ${f(TAU, 0.35)}/><circle cx="34" cy="50" r="4" ${f(TAU, 0.3)}/>
+  <rect x="50" y="46.5" width="38" height="7" rx="1.5" ${f(TAU, 0.35)}/><line x1="54" y1="50" x2="86" y2="50" stroke-width="1" stroke-dasharray="3 2"/><rect x="86" y="45.5" width="5" height="9" rx="1" ${f(TAU, 0.45)}/>`)
+
+/** Devilfish: the same hull with no big turret: a troop bay with its hatch on top, a sensor dome, a small burst cannon under the nose and two
+ * gun drones docked on the flanks. */
+const devilfish = () => tau(`${tauHull()}
+  <rect x="26" y="39" width="30" height="22" rx="4" ${f(TAU, 0.3)}/><path d="M32 44 H50 M32 50 H50 M32 56 H50" fill="none" opacity="0.5"/>
+  <circle cx="64" cy="50" r="3.6" ${oc(0.55)}/>
+  <rect x="74" y="46.5" width="10" height="7" rx="2" ${f(TAU, 0.4)}/><path d="M84 48 H90 M84 50 H90 M84 52 H90" fill="none" stroke-width="1.1"/>
+  ${[33, 67].map((y) => `<circle cx="62" cy="${y}" r="4" ${f(TAU, 0.3)} stroke-dasharray="2 1.5"/><line x1="65" y1="${y}" x2="71" y2="${y}" stroke-width="1.6"/>`).join('')}`)
+
+/** Kroot from above: a gaunt avian body, a lean head with a hooked beak to the front and a fan of quills swept back from the crown, a leather
+ * shoulder pad and the long Kroot rifle with a blade at the muzzle and another at the stock; `longQuill` has longer, denser quills and a scope. */
+function kroot(longQuill = false): string {
+  const n = longQuill ? 9 : 5
+  const len = longQuill ? 17 : 10
+  const quills = Array.from({ length: n }, (_, i) => {
+    const a = ((150 + (60 * (i + 0.5)) / n) * Math.PI) / 180
+    const l = len * (i % 2 === 0 ? 1 : 0.75)
+    return `M${n1(54 + Math.cos(a) * 4)} ${n1(50 + Math.sin(a) * 4)} L${n1(54 + Math.cos(a) * (4 + l))} ${n1(50 + Math.sin(a) * (4 + l))}`
+  }).join(' ')
+  return tau(`<ellipse cx="42" cy="50" rx="11" ry="15" ${f(TAU)}/><path d="M35 41 Q39 50 35 59" fill="none" opacity="0.5"/>
+    <path d="M35 29 L48 30 L51 38 L38 40 Z" ${f(TAU, 0.3)}/><path d="M46 37 L60 57 M46 63 L50 60" fill="none" stroke-width="2"/>
+    <path d="${quills}" fill="none" stroke-width="1.5"/>
+    <ellipse cx="56" cy="50" rx="6" ry="5" ${f(TAU, 0.3)}/><path d="M61 46.5 L71 49 Q72 50 71 51 L61 53.5 Z" ${f(TAU, 0.45)}/>
+    <circle cx="59" cy="47.5" r="1.1" fill="${OCHRE}" stroke="none"/><circle cx="59" cy="52.5" r="1.1" fill="${OCHRE}" stroke="none"/>
+    <rect x="34" y="58.5" width="${longQuill ? 54 : 50}" height="3.5" rx="1.5" ${f(TAU, 0.35)}/>
+    <path d="M${longQuill ? 88 : 84} 57.5 L${longQuill ? 95 : 92} 60.25 L${longQuill ? 88 : 84} 63 Z" ${f(TAU, 0.5)}/><path d="M34 58.5 L26 54 L29 61 Z" ${f(TAU, 0.5)}/>
+    <path d="M74 62 Q80 67 86 63" fill="none" stroke-width="1.4"/>
+    ${longQuill ? `<rect x="56" y="53.5" width="14" height="3.5" rx="1.5" ${f(TAU, 0.4)}/><circle cx="70" cy="55.25" r="1.3" fill="${OCHRE}" stroke="none"/>` : ''}`)
+}
+
 // ---------------------------------------------------------------- vehicles and monsters of data/vehicles.ts
 
 /** Tracked hull seen from above: two tracks and a body (Rhino, Predator). */
@@ -1115,6 +1310,31 @@ const SVGS: Record<string, string> = {
   helbrute: helbrute(),
   forgefiend: forgefiend(),
   chaosRhino: chaosRhino(),
+  commanderEnforcer: battlesuit('burst', 'plasma', { commander: true, heavy: true }),
+  commanderColdstar: battlesuit('burst', 'missiles', { commander: true, coldstar: true }),
+  cadreFireblade: cadreFireblade(),
+  ethereal: ethereal(),
+  strikeShasui: fireWarrior('pulseRifle', { spike: true }),
+  fireWarrior: fireWarrior('pulseRifle'),
+  breacherShasui: fireWarrior('blaster', { spike: true, breacher: true }),
+  breacherWarrior: fireWarrior('blaster', { breacher: true }),
+  pathfinderShasui: fireWarrior('carbine', { spike: true, pathfinder: true }),
+  pathfinder: fireWarrior('carbine', { pathfinder: true }),
+  pathfinderRail: fireWarrior('rail', { pathfinder: true }),
+  pathfinderIon: fireWarrior('ion', { pathfinder: true }),
+  stealthShasvre: stealthSuit('burst', true),
+  stealthSuit: stealthSuit('burst'),
+  stealthFusion: stealthSuit('fusion'),
+  fireknife: battlesuit('plasma', 'missiles'),
+  starscythe: battlesuit('burst', 'flamer'),
+  sunforge: battlesuit('fusion', 'fusion'),
+  broadside: broadside(),
+  longQuill: kroot(true),
+  krootCarnivore: kroot(),
+  hammerhead: hammerhead(),
+  devilfish: devilfish(),
+  ghostkeel: ghostkeel(),
+  riptide: riptide(),
   rhino: rhino(),
   predatorAnnihilator: predator(),
   trukk: trukk(),

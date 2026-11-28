@@ -1,0 +1,169 @@
+import { describe, expect, it } from 'vitest'
+import { composeUnit, listPoints, presetList } from '../army/armyList'
+import { seededRoller } from '../dice/dice'
+import { apply, maxMove, meleeSetup, shootPlan, stratagemActions, validate } from '../engine'
+import { alive, newUnit } from '../gameState'
+import { WEAPONS } from '../data/datasheets'
+import type { Command, GameState, Vec } from '../types'
+import { battle, column, place } from './helpers'
+import { tr } from '../../i18n/index'
+
+/** T'au (west) against Space Marines (east) on an empty Combat Patrol board (the Sudden Dawn Cadre box). */
+function setup(phase: GameState['phase'] = 'shooting') {
+  const s = battle('tau_empire', 'marines', phase, 'tau_empire')
+  const find = (ds: string) => s.units.find((u) => u.datasheetId === ds)!
+  const foe = (ds: string) => s.units.find((u) => u.owner === 'marines' && u.datasheetId === ds)!
+  return { s, find, foe }
+}
+const add = (s: GameState, id: string, ds: string, n: number, at: Vec[]) => {
+  const u = newUnit(id, ds, 'tau_empire', id, composeUnit(ds, n).map((p, i) => [p, at[i]] as [string, Vec]))
+  s.units.push(u)
+  return u
+}
+const spot = (_s: GameState, unitId: string, targetId: string): Command => ({ type: 'stratagem', id: 'spotTarget', unitId, targetId })
+
+describe('T’au Empire: the army', () => {
+  it('every preset is close to its limit', () => {
+    for (const limit of [500, 1000, 1500, 2000, 2500] as const) expect(listPoints(presetList('tau_empire', limit))).toBeGreaterThan(limit * 0.85)
+  })
+
+  it('the Combat Patrol roster is the Sudden Dawn Cadre box: Commander, 10 Breachers, 10 Pathfinders with 3 rail rifles, Devilfish', () => {
+    const { s } = setup()
+    const tau = s.units.filter((u) => u.owner === 'tau_empire')
+    expect(tau.map((u) => u.datasheetId).sort()).toEqual(['breacherTeam', 'commanderEnforcer', 'devilfish', 'pathfinderTeam'])
+    const pf = tau.find((u) => u.datasheetId === 'pathfinderTeam')!
+    expect(pf.models.filter((m) => m.profileId === 'pathfinderRail')).toHaveLength(3)
+  })
+})
+
+describe('T’au Empire: For the Greater Good', () => {
+  it('a spotted enemy: Guided units shoot at it with BS 1 better and, after a MARKERLIGHT Observer, ignore cover', () => {
+    const { s, find, foe } = setup('shooting')
+    const pf = find('pathfinderTeam')
+    const br = find('breacherTeam')
+    const target = foe('intercessors')
+    place(s, pf.id, column(10, 4, 10, 1.2))
+    place(s, br.id, column(14, 4, 10, 1.2))
+    place(s, target.id, column(20, 6, 5, 1.3))
+    const before = shootPlan(s, br, target).groups[0].ctx.skillWorsen
+    // the panel offers one button per enemy on a MARKERLIGHT unit
+    const offered = stratagemActions(s, pf.id).filter((a) => a.cmd?.type === 'stratagem' && a.cmd.id === 'spotTarget')
+    expect(offered.length).toBeGreaterThan(0)
+    const cmd = spot(s, pf.id, target.id)
+    expect(validate(s, cmd)).toEqual({ ok: true })
+    const after = apply(s, cmd, seededRoller(1))
+    expect(after.players.tau_empire.spotted).toEqual({ [target.id]: pf.id })
+    const g = shootPlan(after, after.units.find((u) => u.id === br.id)!, after.units.find((u) => u.id === target.id)!).groups[0]
+    expect(g.ctx.skillWorsen).toBe(before - 1)
+    expect(g.ctx.skillNote).toContain(tr('For the Greater Good: BS +1'))
+    // each enemy is spotted once per phase
+    expect(validate(after, spot(after, br.id, target.id)).ok).toBe(false)
+  })
+
+  it('Target Uploaded: the Pathfinders’ own attacks at their Spotted unit get BS +1; another Observer cannot be Guided', () => {
+    const { s, find, foe } = setup('shooting')
+    const pf = find('pathfinderTeam')
+    const target = foe('intercessors')
+    place(s, pf.id, column(10, 4, 10, 1.2))
+    place(s, target.id, column(20, 6, 5, 1.3))
+    const after = apply(s, spot(s, pf.id, target.id), seededRoller(1))
+    const g = shootPlan(after, after.units.find((u) => u.id === pf.id)!, after.units.find((u) => u.id === target.id)!).groups[0]
+    expect(g.ctx.skillWorsen).toBe(-1)
+    expect(g.ctx.skillNote).toContain(tr('Target Uploaded: BS +1'))
+    // Stop observing: the mark is gone
+    const off = apply(after, { type: 'stratagem', id: 'stopObserving', unitId: pf.id }, seededRoller(2))
+    expect(off.players.tau_empire.spotted).toEqual({})
+  })
+
+  it('at the start of the T’au Shooting phase the game makes the Pathfinders an Observer of the toughest visible enemy', () => {
+    const { s, find, foe } = setup('movement')
+    const pf = find('pathfinderTeam')
+    place(s, pf.id, column(10, 4, 10, 1.2))
+    place(s, foe('intercessors').id, column(20, 6, 5, 1.3))
+    place(s, foe('redemptor').id, [{ x: 24, y: 20 }])
+    const after = apply(s, { type: 'endPhase' }, seededRoller(5))
+    expect(after.phase).toBe('shooting')
+    expect(after.players.tau_empire.spotted).toEqual({ [foe('redemptor').id]: pf.id })
+    expect(after.log.some((l) => l.text.includes(after.units.find((u) => u.id === pf.id)!.name) && l.text.includes(foe('redemptor').name))).toBe(true)
+  })
+})
+
+describe('T’au Empire: Kauyon and abilities', () => {
+  it('Patient Hunter: Sustained Hits 1 on ranged weapons from the third battle round', () => {
+    const { s, find, foe } = setup('shooting')
+    const br = find('breacherTeam')
+    const target = foe('intercessors')
+    place(s, br.id, column(14, 4, 10, 1.2))
+    place(s, target.id, column(20, 6, 5, 1.3))
+    s.round = 2
+    expect(shootPlan(s, br, target).groups[0].sustainedHits ?? 0).toBe(0)
+    s.round = 3
+    expect(shootPlan(s, br, target).groups[0].sustainedHits).toBe(1)
+  })
+
+  it('Breach and Clear: re-roll wound rolls against an enemy on an objective', () => {
+    const { s, find, foe } = setup('shooting')
+    const br = find('breacherTeam')
+    const target = foe('intercessors')
+    place(s, br.id, column(14, 4, 10, 1.2))
+    place(s, target.id, column(20, 6, 5, 1.3))
+    expect(shootPlan(s, br, target).groups[0].ctx.rerollWounds).toBeUndefined()
+    s.objectives = [{ id: 'o1', pos: { x: 20, y: 7 }, controller: null }]
+    expect(shootPlan(s, br, target).groups[0].ctx.rerollWounds).toBe('all')
+  })
+
+  it('DS8 Support Turret: the Shas’ui fires it only if the unit Remained Stationary', () => {
+    const { s, find, foe } = setup('shooting')
+    const br = find('breacherTeam')
+    const target = foe('intercessors')
+    place(s, br.id, column(14, 4, 10, 1.2))
+    place(s, target.id, column(30, 6, 5, 1.3))
+    const turret = WEAPONS.supportTurret.name
+    expect(shootPlan(s, br, target).groups.some((g) => g.weaponName === turret)).toBe(true)
+    br.move = 'normal'
+    expect(shootPlan(s, br, target).groups.some((g) => g.weaponName === turret)).toBe(false)
+  })
+
+  it('Suppression Volley: enemy infantry hit by a Strike Team has −1 to hit until the start of the next T’au turn', () => {
+    const { s, foe } = setup('shooting')
+    const st = add(s, 'strike', 'strikeTeam', 10, column(12, 4, 10, 1.2))
+    const target = foe('intercessors')
+    place(s, target.id, column(20, 6, 5, 1.3))
+    const after = apply(s, { type: 'shoot', unitId: st.id, targetId: target.id }, seededRoller(7))
+    const t2 = after.units.find((u) => u.id === target.id)!
+    expect(t2.suppressedBy).toBe(st.id)
+    const ctx = meleeSetup(after, t2, after.units.find((u) => u.id === st.id)!, WEAPONS.tauCcw.profiles[0]).ctx
+    expect(ctx.hitModNotes).toContain(tr('Suppressed −1'))
+  })
+
+  it('Enforcer Commander: ranged attacks at the Crisis team it leads have AP 1 worse', () => {
+    const { s, foe } = setup('shooting')
+    s.activePlayer = 'marines'
+    const crisis = add(s, 'crisis', 'crisisFireknife', 3, column(12, 4, 3, 2.5))
+    const lone = add(s, 'crisis2', 'crisisFireknife', 3, column(12, 14, 3, 2.5))
+    const cmd = newUnit('cmd', 'commanderEnforcer', 'tau_empire', 'cmd', [['commanderEnforcer', { x: 14, y: 6 }]])
+    crisis.models.push(...cmd.models)
+    crisis.attached = [{ datasheetId: 'commanderEnforcer', kind: 'leader', models: cmd.models.map((m) => m.id) }]
+    const shooter = foe('intercessors')
+    place(s, shooter.id, column(22, 6, 5, 1.3))
+    const led = shootPlan(s, shooter, crisis).groups[0]
+    const plain = shootPlan(s, shooter, lone).groups[0]
+    expect(led.profile.ap).toBe(Math.min(0, plain.profile.ap + 1))
+    expect(maxMove(lone)).toBe(10)
+  })
+
+  it('Nova Charge: once per battle, the Riptide’s heavy burst cannon gets Devastating Wounds', () => {
+    const { s, foe } = setup('shooting')
+    const rip = add(s, 'rip', 'riptide', 1, [{ x: 12, y: 10 }])
+    const target = foe('intercessors')
+    place(s, target.id, column(24, 6, 5, 1.3))
+    const cmd: Command = { type: 'stratagem', id: 'novaCharge', unitId: rip.id }
+    expect(validate(s, cmd)).toEqual({ ok: true })
+    const after = apply(s, cmd, seededRoller(1))
+    const r2 = after.units.find((u) => u.id === rip.id)!
+    const gun = shootPlan(after, r2, after.units.find((u) => u.id === target.id)!).groups.find((g) => g.weaponName === WEAPONS.heavyBurstCannon.name)!
+    expect(gun.profile.keywords.devastatingWounds).toBe(true)
+    expect(validate(after, cmd).ok).toBe(false)
+    expect(alive(r2)).toHaveLength(1)
+  })
+})

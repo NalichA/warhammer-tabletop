@@ -20,7 +20,7 @@ import { inTerritory, MISSION_ACTION, objectiveWorth, PRIMARY, SABOTAGE_TERRITOR
 import { reactionAdvice } from '../reactionAdvice'
 
 /** Army Stratagems the AI spends on a good volley / a good fight. */
-const SHOOTING_BUFFS: StratagemId[] = ['stormOfDevastation', 'closeRangeDakka', 'conqueringTyrant', 'blitzingFirepower', 'lethalDosage', 'primeTarget']
+const SHOOTING_BUFFS: StratagemId[] = ['stormOfDevastation', 'closeRangeDakka', 'conqueringTyrant', 'blitzingFirepower', 'lethalDosage', 'primeTarget', 'pointBlankAmbush', 'coordinateToEngage']
 const FIGHT_BUFFS: StratagemId[] = ['hitEmHarder', 'hungryVoid', 'adrenalSurge']
 import type { AttackContext, AttackGroup } from '../combat/attack'
 import { damageModFor, invulnFor, toughness, woundTarget } from '../combat/attack'
@@ -58,6 +58,8 @@ export const AI_WEIGHTS: Record<PlayerId, AiWeights> = {
   adeptus_custodes: { damageDealt: 1.0, damageTaken: 0.9, objective: 1.2, distance: 0.15, attackOpportunity: 1.2, survival: 1.0, positioning: 0.5 },
   // Chaos Space Marines: an aggressive marine army that trades blows, cultists hold objectives, daemons hunt
   chaos_space_marines: { damageDealt: 1.0, damageTaken: 0.75, objective: 1.1, distance: 0.12, attackOpportunity: 1.0, survival: 0.85, positioning: 0.5 },
+  // T'au Empire: a gunline that wins at range: keep the distance, value every battlesuit, hold objectives with Fire Warriors and Kroot
+  tau_empire: { damageDealt: 1.1, damageTaken: 0.95, objective: 1.0, distance: 0.08, attackOpportunity: 0.3, survival: 1.0, positioning: 0.7 },
 }
 
 /** Faction temperament: `aggressive` closes the distance to the enemy (original Orks behaviour), `retreats` falls back from a lost melee. */
@@ -75,6 +77,7 @@ export const AI_STYLE: Record<PlayerId, { aggressive: boolean; retreats: boolean
   adeptus_mechanicus: { aggressive: false, retreats: true },
   adeptus_custodes: { aggressive: true, retreats: false },
   chaos_space_marines: { aggressive: true, retreats: false },
+  tau_empire: { aggressive: false, retreats: true },
 }
 /** Melee-first datasheets hunt the enemy even inside a shooting army. */
 const HUNTERS = new Set(['hiveTyrant', 'skorpekhDestroyers', 'scarabSwarms', 'hormagaunts', 'sicarians', 'possessed'])
@@ -665,6 +668,13 @@ export function decide(s: GameState, level: AiLevel = 'standard'): AiDecision | 
           const plan = shootPlan(s, u, t, best.cmd)
           if (plan.groups.some((g) => g.ctx.hitMod < 0 || g.ctx.skillWorsen > 0 || (g.ctx.woundMod ?? 0) < 0))
             return { cmd: { type: 'stratagem', id: 'salvus', unitId: u.id }, explanation: tr('{fac}: ka’tah “Salvus” — “{name}” ignores the penalties shooting at “{target}”.', { fac, name: u.name, target: best.target }) }
+        }
+        // Nova Charge (Riptide, free, once per battle): before a big volley at a vehicle, a monster or a tough unit
+        if (best && best.cmd.type === 'shoot' && best.dmg >= 4) {
+          const t = s.units.find((x) => x.id === (best!.cmd as Extract<Command, { type: 'shoot' }>).targetId)!
+          const nova: Command = { type: 'stratagem', id: 'novaCharge', unitId: u.id }
+          if ((isMV(t) || toughness(t) >= 5 || s.round >= 4) && validate(s, nova).ok)
+            return { cmd: nova, explanation: tr('{fac}: “{name}” fires its Nova Charge at “{target}”.', { fac, name: u.name, target: best.target }) }
         }
         // Dark Pact (free, a Leadership risk) and Daemonic Ordnance before a volley worth it
         if (best && best.cmd.type === 'shoot' && best.dmg >= 1.5) {

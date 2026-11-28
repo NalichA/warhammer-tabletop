@@ -8,8 +8,8 @@ export interface Vec {
 }
 
 /** A side on the table is identified by its faction. A battle has exactly two distinct sides. */
-export type PlayerId = 'marines' | 'orks' | 'tyranids' | 'necrons' | 'aeldari' | 'adeptus_mechanicus' | 'adeptus_custodes' | 'chaos_space_marines'
-export const FACTIONS: PlayerId[] = ['marines', 'orks', 'tyranids', 'necrons', 'aeldari', 'adeptus_mechanicus', 'adeptus_custodes', 'chaos_space_marines']
+export type PlayerId = 'marines' | 'orks' | 'tyranids' | 'necrons' | 'aeldari' | 'adeptus_mechanicus' | 'adeptus_custodes' | 'chaos_space_marines' | 'tau_empire'
+export const FACTIONS: PlayerId[] = ['marines', 'orks', 'tyranids', 'necrons', 'aeldari', 'adeptus_mechanicus', 'adeptus_custodes', 'chaos_space_marines', 'tau_empire']
 export type Phase = 'command' | 'movement' | 'shooting' | 'charge' | 'fight'
 export const PHASES: Phase[] = ['command', 'movement', 'shooting', 'charge', 'fight']
 
@@ -96,6 +96,8 @@ export interface ModelProfile {
 
 /** omnispex: the whole unit ignores cover; dataTether: broad spectrum data-tether (Data-tether, and no SMOKE keyword) */
 export type Wargear = 'omnispex' | 'dataTether'
+  // T'au drones (wargear, not models): the unit is MARKERLIGHT / −1 to wound ranged attacks against it
+  | 'markerDrone' | 'guardianDrone'
 
 export type AbilityId =
   | 'boltDiscipline'
@@ -200,6 +202,32 @@ export type AbilityId =
   | 'stabilisationTalons'
   | 'darkAscension'
   | 'daemonicOrdnance'
+  // T'au Empire
+  | 'forGreaterGood'
+  | 'enforcerCommander'
+  | 'coldstarCommander'
+  | 'volleyFire'
+  | 'crackShot'
+  | 'failureNotOption'
+  | 'coordinatedLeadership'
+  | 'suppressionVolley'
+  | 'supportTurret'
+  | 'breachAndClear'
+  | 'targetUploaded'
+  | 'forwardObservers'
+  | 'fireknife'
+  | 'weaponSupport'
+  | 'starscythe'
+  | 'battlesuitSupport'
+  | 'sunforge'
+  | 'advancedArmour'
+  | 'fieldcraft'
+  | 'armourHunter'
+  | 'targetingArray'
+  | 'rapidDeployment'
+  | 'stealthDrones'
+  | 'novaCharge'
+  | 'loneOperative'
   // Orks beyond the Introductory Set
   | 'mightIsRight'
   | 'intimidatingMotivation'
@@ -386,6 +414,11 @@ export interface UnitState {
   bloodshedUsed?: boolean
   /** Lord of Chaos: the battle round in which a Stratagem on this unit already cost 1 CP less */
   lordRound?: number
+  /** Suppression Volley (Strike Team): the T'au unit that suppressed this one (−1 to its hit rolls while that unit lives,
+   * until the start of the T'au player's next turn) */
+  suppressedBy?: string
+  /** Nova Charge (Riptide) already used (once per battle; absent until then) */
+  novaUsed?: boolean
 }
 
 export type SecondaryId =
@@ -499,6 +532,11 @@ export interface PlayerState {
   rapidIngressUsed?: boolean
   /** Veterans of the Long War (Chaos Space Marines): the enemy unit chosen as the focus of hatred (absent = none yet) */
   hatredId?: string
+  /** For the Greater Good (T'au Empire): this Shooting phase's Spotted units, enemy unit id → its Observer unit id
+   * (reset when a phase starts) */
+  spotted?: Record<string, string>
+  /** A Tempting Trap (Kauyon): the objective chosen the first time the Stratagem is used */
+  trapId?: string
 }
 
 export type Imperative = 'protector' | 'conqueror'
@@ -553,6 +591,9 @@ export type StratagemId =
   // Bloodshed is only a lasting effect (not in STRATAGEMS)
   | 'contemptuousDisregard' | 'letTheGalaxyBurn' | 'blackCrusade'
   | 'pactLethal' | 'pactSustained' | 'daemonicOrdnance' | 'focusOfHatred' | 'unholyBloodshed'
+  // T'au Empire: Kauyon Stratagems, For the Greater Good (mark a Spotted unit / stop observing) and Nova Charge (free)
+  | 'temptingTrap' | 'pointBlankAmbush' | 'coordinateToEngage'
+  | 'spotTarget' | 'stopObserving' | 'novaCharge'
 export const IMPERATIVES: Imperative[] = ['protector', 'conqueror']
 
 export interface PendingCharge {
