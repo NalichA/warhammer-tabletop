@@ -135,6 +135,8 @@ export const hasWargear = (u: UnitState, g: string) => alive(u).some((m) => prof
  * unit gives 5+, or 4+ to ELECTRO-PRIESTS. */
 export function feelNoPainOf(_s: GameState, u: UnitState): number | undefined {
   if (leadingAbility(u, 'lordOfMachineCult')) return hasKeyword(u, 'ELECTRO-PRIESTS') ? 4 : 5
+  // Failure Is Not an Option: an Ethereal leading the unit
+  if (leadingAbility(u, 'failureNotOption')) return 5
   return hasAbility(u, 'feelNoPain5') ? 5 : undefined
 }
 
@@ -321,11 +323,11 @@ export function updateObjectiveControl(s: GameState) {
   }
 }
 
-const HOLD_RULE: Record<'objectiveScouted' | 'thievinScavengers' | 'forTheDarkGods', string> = { objectiveScouted: 'Objective Scouted', thievinScavengers: 'Thievin’ Scavengers', forTheDarkGods: 'For the Dark Gods' }
+const HOLD_RULE: Record<'objectiveScouted' | 'thievinScavengers' | 'forTheDarkGods' | 'fieldcraft', string> = { objectiveScouted: 'Objective Scouted', thievinScavengers: 'Thievin’ Scavengers', forTheDarkGods: 'For the Dark Gods', fieldcraft: 'Fieldcraft' }
 
 /** Objective Scouted (end of the owner's Command phase) and Thievin' Scavengers (end of the owner's Movement phase):
  * a unit with `ability` near an objective its army controls keeps it. */
-export function holdScoutedObjectives(s: GameState, p: PlayerId, ability: 'objectiveScouted' | 'thievinScavengers' | 'forTheDarkGods' = 'objectiveScouted') {
+export function holdScoutedObjectives(s: GameState, p: PlayerId, ability: 'objectiveScouted' | 'thievinScavengers' | 'forTheDarkGods' | 'fieldcraft' = 'objectiveScouted') {
   for (const o of s.objectives)
     if (o.held !== p && o.controller === p && s.units.some((u) => u.owner === p && !isDestroyed(u) && hasAbility(u, ability) && !u.battleShocked && unitNearObjective(u, o))) {
       o.held = p

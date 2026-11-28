@@ -24,6 +24,7 @@ export const FACTION_STYLE: Record<PlayerId, { primary: string; secondary: strin
   adeptus_mechanicus: { primary: '#8a1f1f', secondary: '#f1d9a6', accent: '#e0a63a' },
   adeptus_custodes: { primary: '#9a7420', secondary: '#fff1c1', accent: '#a31f2b' },
   chaos_space_marines: { primary: '#3b1f2b', secondary: '#f2c9a8', accent: '#c9a227' },
+  tau_empire: { primary: '#c47a2c', secondary: '#f6e3c4', accent: '#2f6f8f' },
 }
 
 export const TOKENS: Record<string, TokenStyle> = {
@@ -181,6 +182,31 @@ export const TOKENS: Record<string, TokenStyle> = {
   helbrute: { fill: '#4a1f3b', stroke: '#c9a227', text: '#ffffff', label: tr('Hb|chaos') },
   forgefiend: { fill: '#4a1f3b', stroke: '#c9a227', text: '#ffffff', label: tr('FF') },
   chaosRhino: { fill: '#3b1f2b', stroke: '#c9a227', text: '#ffffff', label: tr('Rh|chaos') },
+  commanderEnforcer: { fill: '#c47a2c', stroke: '#2f6f8f', text: '#ffffff', label: tr('CE|tau') },
+  commanderColdstar: { fill: '#c47a2c', stroke: '#2f6f8f', text: '#ffffff', label: tr('CC|tau') },
+  cadreFireblade: { fill: '#c47a2c', stroke: '#2f6f8f', text: '#ffffff', label: tr('Fb|tau') },
+  ethereal: { fill: '#8a5a2b', stroke: '#f6e3c4', text: '#ffffff', label: tr('Et|tau') },
+  strikeShasui: { fill: '#c47a2c', stroke: '#2f6f8f', text: '#ffffff', label: tr('Su|tau') },
+  fireWarrior: { fill: '#c47a2c', stroke: '#f6e3c4', text: '#ffffff', label: tr('FW|tau') },
+  breacherShasui: { fill: '#b06a22', stroke: '#2f6f8f', text: '#ffffff', label: tr('Su|tau') },
+  breacherWarrior: { fill: '#b06a22', stroke: '#f6e3c4', text: '#ffffff', label: tr('Br|tau') },
+  pathfinderShasui: { fill: '#9a6a3a', stroke: '#2f6f8f', text: '#ffffff', label: tr('Su|tau') },
+  pathfinder: { fill: '#9a6a3a', stroke: '#f6e3c4', text: '#ffffff', label: tr('Pf|tau') },
+  pathfinderRail: { fill: '#9a6a3a', stroke: '#7fd3ff', text: '#ffffff', label: tr('RR|tau') },
+  pathfinderIon: { fill: '#9a6a3a', stroke: '#7fd3ff', text: '#ffffff', label: tr('IR|tau') },
+  stealthShasvre: { fill: '#3f4f5a', stroke: '#c47a2c', text: '#ffffff', label: tr('Sv|tau') },
+  stealthSuit: { fill: '#3f4f5a', stroke: '#f6e3c4', text: '#ffffff', label: tr('St|tau') },
+  stealthFusion: { fill: '#3f4f5a', stroke: '#ff8a3d', text: '#ffffff', label: tr('SF|tau') },
+  fireknife: { fill: '#c47a2c', stroke: '#2f6f8f', text: '#ffffff', label: tr('Fk|tau') },
+  starscythe: { fill: '#c47a2c', stroke: '#2f6f8f', text: '#ffffff', label: tr('Ss|tau') },
+  sunforge: { fill: '#c47a2c', stroke: '#ff8a3d', text: '#ffffff', label: tr('Sf|tau') },
+  broadside: { fill: '#8a5a2b', stroke: '#2f6f8f', text: '#ffffff', label: tr('BS|tau') },
+  longQuill: { fill: '#6b7a3a', stroke: '#f6e3c4', text: '#ffffff', label: tr('LQ|tau') },
+  krootCarnivore: { fill: '#6b7a3a', stroke: '#c47a2c', text: '#ffffff', label: tr('Kr|tau') },
+  hammerhead: { fill: '#8a5a2b', stroke: '#2f6f8f', text: '#ffffff', label: tr('HH|tau') },
+  devilfish: { fill: '#8a5a2b', stroke: '#f6e3c4', text: '#ffffff', label: tr('DF|tau') },
+  ghostkeel: { fill: '#3f4f5a', stroke: '#c47a2c', text: '#ffffff', label: tr('GK|tau') },
+  riptide: { fill: '#c47a2c', stroke: '#2f6f8f', text: '#ffffff', label: tr('RT|tau') },
 }
 
 // wargear variants without their own token use the token of the profile they are built from

@@ -44,7 +44,7 @@ describe('44″×60″ battlefield', () => {
         for (const f of pair) expect(deploymentZone(s, f)).toEqual(MAPS[id].deployment[pair[0] === f ? 'west' : 'east'])
       }
     }
-    expect(FACTIONS).toHaveLength(8)
+    expect(FACTIONS).toHaveLength(9)
   })
 
   it('every preset over 1000 points (1500, 2000, 2500) fits in its zone on every map, legally', { timeout: 300_000 }, () => {

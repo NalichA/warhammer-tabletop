@@ -45,6 +45,11 @@ export const DETACHMENT_RULE: Record<PlayerId, DetachmentRule> = {
     text: tr('When an Adeptus Custodes unit is selected to fight, its melee attacks get Sustained Hits 1 or Lethal Hits.'),
     note: tr('The game picks the better one for each attack: Lethal Hits when the weapon wounds the target only on a 5+ or 6+, Sustained Hits 1 otherwise.'),
   },
+  tau_empire: {
+    name: tr('Patient Hunter'), nameEn: 'Patient Hunter',
+    text: tr('In the third, fourth and fifth battle rounds the ranged weapons of T’au Empire models have Sustained Hits 1, and Guided units shooting at a Spotted unit ignore the modifiers to their BS and hit roll.'),
+    note: tr('Here the penalties are what matters: cover, the hit-roll penalties of a damaged vehicle, Stealth and the like.'),
+  },
   chaos_space_marines: {
     name: tr('Focus of Hatred'), nameEn: 'Focus of Hatred',
     text: tr('At the start of your Command phase pick an enemy unit as the focus of hatred: until your next Command phase, attacks of your Heretic Astartes (not the Damned cultists) against it re-roll the hit roll.'),

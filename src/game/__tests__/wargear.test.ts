@@ -85,7 +85,7 @@ describe('loadouts', () => {
 describe('wargear of the other armies', () => {
   it('every army has options, and every default composition is within the limits (except the Rangers, see docs)', () => {
     const factions = new Set(Object.keys(WARGEAR).map((id) => DATASHEETS[id].faction))
-    expect([...factions].sort()).toEqual(['adeptus_mechanicus', 'aeldari', 'marines', 'necrons', 'orks', 'tyranids'])
+    expect([...factions].sort()).toEqual(['adeptus_mechanicus', 'aeldari', 'marines', 'necrons', 'orks', 'tau_empire', 'tyranids'])
     for (const [id, spec] of Object.entries(WARGEAR))
       for (const n of legalSizes(id)) {
         if (id === 'rangers') continue

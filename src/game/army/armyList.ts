@@ -135,6 +135,23 @@ export const COMPOSITION: Record<string, { leader?: string; pattern: string[] }>
   helbrute: { pattern: ['helbrute'] },
   forgefiend: { pattern: ['forgefiend'] },
   chaosRhino: { pattern: ['chaosRhino'] },
+  commanderEnforcer: { pattern: ['commanderEnforcerCloudspear'] },
+  commanderColdstar: { pattern: ['commanderColdstarMarker'] },
+  cadreFireblade: { pattern: ['cadreFireblade'] },
+  ethereal: { pattern: ['ethereal'] },
+  strikeTeam: { leader: 'strikeShasui', pattern: ['fireWarrior'] },
+  breacherTeam: { leader: 'breacherShasui', pattern: ['breacherWarrior'] },
+  pathfinderTeam: { leader: 'pathfinderShasui', pattern: ['pathfinderRail', 'pathfinder', 'pathfinder', 'pathfinderRail', 'pathfinder', 'pathfinder', 'pathfinderRail', 'pathfinder', 'pathfinder'] },
+  stealthBattlesuits: { leader: 'stealthShasvre', pattern: ['stealthSuit'] },
+  crisisFireknife: { pattern: ['fireknife'] },
+  crisisStarscythe: { pattern: ['starscythe'] },
+  crisisSunforge: { pattern: ['sunforge'] },
+  broadsides: { pattern: ['broadside'] },
+  krootCarnivores: { leader: 'longQuill', pattern: ['krootCarnivore'] },
+  hammerhead: { pattern: ['hammerhead'] },
+  devilfish: { pattern: ['devilfish'] },
+  ghostkeel: { pattern: ['ghostkeel'] },
+  riptide: { pattern: ['riptide'] },
 }
 
 /** Model profile ids of a unit of `size` models, with the chosen wargear if any. */
@@ -294,6 +311,13 @@ export const PRESETS: Record<PlayerId, Record<PointsLimit, ListEntry[]>> = {
     1500: [...u('chaosLord', 1), ...u('darkApostle', 3), ...u('masterOfPossession', 1), ...u('legionaries', 10, 2), ...u('cultistMob', 20), ...u('possessed', 5), ...u('havocs', 5), ...u('chaosTerminators', 5), ...u('helbrute', 1), ...u('forgefiend', 1)],
     2000: [...u('chaosLord', 1), ...u('darkApostle', 3), ...u('masterOfPossession', 1), ...u('legionaries', 10, 3), ...u('chosen', 5), ...u('cultistMob', 20), ...u('possessed', 10), ...u('havocs', 5), ...u('chaosTerminators', 5), ...u('helbrute', 1, 2), ...u('forgefiend', 1)],
     2500: [...u('chaosLord', 1, 2), ...u('darkApostle', 3), ...u('masterOfPossession', 1), ...u('legionaries', 10, 3), ...u('chosen', 5), ...u('cultistMob', 20), ...u('cultistMob', 10), ...u('possessed', 10), ...u('havocs', 5), ...u('chaosTerminators', 5, 2), ...u('helbrute', 1, 2), ...u('forgefiend', 1, 2)],
+  },
+  tau_empire: {
+    500: [...u('commanderEnforcer', 1), ...u('cadreFireblade', 1), ...u('strikeTeam', 10), ...u('breacherTeam', 10), ...u('pathfinderTeam', 10), ...u('crisisFireknife', 3)],
+    1000: [...u('commanderEnforcer', 1), ...u('cadreFireblade', 1), ...u('ethereal', 1), ...u('strikeTeam', 10, 2), ...u('breacherTeam', 10), ...u('pathfinderTeam', 10), ...u('stealthBattlesuits', 5), ...u('crisisFireknife', 3), ...u('broadsides', 1), ...u('krootCarnivores', 10), ...u('hammerhead', 1)],
+    1500: [...u('commanderEnforcer', 1), ...u('commanderColdstar', 1), ...u('cadreFireblade', 1), ...u('ethereal', 1), ...u('strikeTeam', 10, 2), ...u('breacherTeam', 10), ...u('pathfinderTeam', 10), ...u('stealthBattlesuits', 5), ...u('crisisFireknife', 3), ...u('crisisStarscythe', 3), ...u('broadsides', 2), ...u('krootCarnivores', 10), ...u('hammerhead', 1), ...u('devilfish', 1), ...u('ghostkeel', 1)],
+    2000: [...u('commanderEnforcer', 1), ...u('commanderColdstar', 1), ...u('cadreFireblade', 1), ...u('ethereal', 1), ...u('strikeTeam', 10, 2), ...u('breacherTeam', 10), ...u('pathfinderTeam', 10, 2), ...u('stealthBattlesuits', 5), ...u('crisisFireknife', 3), ...u('crisisStarscythe', 3), ...u('crisisSunforge', 3), ...u('broadsides', 2), ...u('krootCarnivores', 20), ...u('hammerhead', 1), ...u('devilfish', 1), ...u('ghostkeel', 1), ...u('riptide', 1)],
+    2500: [...u('commanderEnforcer', 1), ...u('commanderColdstar', 1), ...u('cadreFireblade', 1, 2), ...u('ethereal', 1), ...u('strikeTeam', 10, 3), ...u('breacherTeam', 10), ...u('pathfinderTeam', 10, 2), ...u('stealthBattlesuits', 5, 2), ...u('crisisFireknife', 3), ...u('crisisStarscythe', 3), ...u('crisisSunforge', 3), ...u('broadsides', 3), ...u('krootCarnivores', 20), ...u('hammerhead', 1, 2), ...u('devilfish', 1, 2), ...u('ghostkeel', 1), ...u('riptide', 1)],
   },
 }
 

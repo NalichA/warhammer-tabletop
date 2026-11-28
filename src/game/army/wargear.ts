@@ -2,6 +2,7 @@ import { PROFILES } from '../data/datasheets'
 import { slotCombos, slotProfileId, VEHICLE_SLOTS, type Slot } from '../data/vehicles'
 import { MECHANICUS_WARGEAR } from './wargearMechanicus'
 import { OTHER_WARGEAR } from './wargearOthers'
+import { TAU_WARGEAR } from './wargearTau'
 import { tr } from '../../i18n/index'
 
 // Wargear options (loadouts) of a datasheet, as the army builder offers them. A loadout says which model profile each
@@ -50,7 +51,7 @@ export interface Loadout {
 const withSlots = (specs: Record<string, WargearSpec>): Record<string, WargearSpec> =>
   Object.fromEntries(Object.entries(specs).map(([id, spec]) => [id, VEHICLE_SLOTS[id] ? { ...spec, slots: VEHICLE_SLOTS[id].slots } : spec]))
 
-export const WARGEAR: Record<string, WargearSpec> = withSlots({ ...MECHANICUS_WARGEAR, ...OTHER_WARGEAR })
+export const WARGEAR: Record<string, WargearSpec> = withSlots({ ...MECHANICUS_WARGEAR, ...OTHER_WARGEAR, ...TAU_WARGEAR })
 
 /** The chosen choice of each slot (the default for a slot left out or unknown). */
 const chosen = (spec: WargearSpec, loadout: Loadout) =>

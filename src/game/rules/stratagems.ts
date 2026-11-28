@@ -134,6 +134,7 @@ export const DETACHMENT: Record<PlayerId, string> = {
   adeptus_mechanicus: 'Rad-Zone Corps',
   adeptus_custodes: 'Guardians of the Throne',
   chaos_space_marines: 'Veterans of the Long War',
+  tau_empire: 'Kauyon',
 }
 
 export const FACTION_STRATAGEMS: StratagemInfo[] = [
@@ -290,6 +291,44 @@ export const CHAOS_STRATAGEMS: StratagemInfo[] = [
 ]
 for (const x of CHAOS_STRATAGEMS) STRATAGEMS[x.id] = x
 
+/** T'au Empire: Kauyon Stratagems, the For the Greater Good buttons (free) and Nova Charge (free, once per battle). */
+export const TAU_STRATAGEMS: StratagemInfo[] = [
+  {
+    id: 'temptingTrap', faction: 'tau_empire', name: tr('A Tempting Trap'), nameEn: 'A Tempting Trap', cost: 1, phases: ['shooting'], buff: 'phase',
+    text: tr('From the third battle round, a unit that has not shot yet: until the end of the phase +1 to wound against enemy units within range of your Trap objective (chosen the first time, not in the opponent’s deployment zone).'),
+    when: tr('When the enemy has come to the objective you were waiting at.'),
+    requires: { any: [['T’AU EMPIRE']], label: tr('T’au Empire unit') },
+  },
+  {
+    id: 'pointBlankAmbush', faction: 'tau_empire', name: tr('Point-Blank Ambush'), nameEn: 'Point-Blank Ambush', cost: 1, phases: ['shooting'], buff: 'phase',
+    text: tr('From the third battle round, a unit that has not shot yet: until the end of the phase its ranged attacks against enemy units within 9″ have AP 1 better.'),
+    when: tr('When the enemy is close and your guns lack AP: pulse rifles against marines.'),
+    requires: { any: [['T’AU EMPIRE']], label: tr('T’au Empire unit') },
+  },
+  {
+    id: 'coordinateToEngage', faction: 'tau_empire', name: tr('Coordinate to Engage'), nameEn: 'Coordinate to Engage', cost: 1, phases: ['shooting'], buff: 'phase',
+    text: tr('An Observer unit: until the end of the phase its own attacks against its Spotted unit have BS 1 better and, if it is a MARKERLIGHT unit, Ignores Cover.'),
+    when: tr('When the Observer itself has good guns (Stealth Battlesuits, Strike Team).'),
+  },
+  {
+    id: 'spotTarget', faction: 'tau_empire', free: 'ability', name: tr('Spot a target'), nameEn: 'For the Greater Good (Observer)', cost: 0, phases: ['shooting'],
+    text: tr('For the Greater Good: the unit becomes an Observer and marks this visible enemy unit as Spotted until the end of the phase (instead of its earlier target). Your other units shoot at it with BS 1 better, and with Ignores Cover after a MARKERLIGHT Observer.'),
+    when: tr('Mark the enemy most of your guns will shoot at this phase.'),
+  },
+  {
+    id: 'stopObserving', faction: 'tau_empire', free: 'ability', name: tr('Stop observing'), nameEn: 'For the Greater Good (no Observer)', cost: 0, phases: ['shooting'],
+    text: tr('The unit stops being an Observer: its Spotted unit loses the mark, and the unit itself can be Guided again.'),
+    when: tr('When this unit should rather shoot with the bonus at a target spotted by another unit.'),
+  },
+  {
+    id: 'novaCharge', faction: 'tau_empire', free: 'ability', name: tr('Nova Charge'), nameEn: 'Nova Charge', cost: 0, phases: ['shooting'], buff: 'phase',
+    text: tr('Once per battle, before the Riptide shoots: until the end of the phase its main gun has Devastating Wounds.'),
+    when: tr('Against vehicles and elite infantry: each 6 to wound is mortal wounds.'),
+    requires: { any: [['RIPTIDE']], label: tr('Riptide') },
+  },
+]
+for (const x of TAU_STRATAGEMS) STRATAGEMS[x.id] = x
+
 /** Stratagems of the same detachments that are not playable yet: they are used in the opponent's turn or need rules the
  * game does not have. Listed on the army screen so the player knows what the full detachment has. */
 export interface LaterStratagem { faction: PlayerId; name: string; nameEn: string; cost: number; why: string }
@@ -313,6 +352,9 @@ export const LATER_STRATAGEMS: LaterStratagem[] = [
   { faction: 'chaos_space_marines', name: tr('Endless Ire'), nameEn: 'Endless Ire', cost: 2, why: tr('the focus of hatred can be changed in your Command phase') },
   { faction: 'chaos_space_marines', name: tr('Bringers of Despair'), nameEn: 'Bringers of Despair', cost: 1, why: tr('will appear later') },
   { faction: 'chaos_space_marines', name: tr('Millennia of Experience'), nameEn: 'Millennia of Experience', cost: 1, why: tr('needs movement in the opponent’s turn') },
+  { faction: 'tau_empire', name: tr('Combat Embarkation'), nameEn: 'Combat Embarkation', cost: 1, why: tr('needs a reaction to an enemy charge') },
+  { faction: 'tau_empire', name: tr('Photon Grenades'), nameEn: 'Photon Grenades', cost: 1, why: tr('needs a reaction to an enemy charge') },
+  { faction: 'tau_empire', name: tr('Wall of Mirrors'), nameEn: 'Wall of Mirrors', cost: 1, why: tr('needs an action at the end of the opponent’s Fight phase') },
 ]
 
 // ---------------------------------------------------------------- reactions (core, 11th edition)

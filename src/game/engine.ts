@@ -19,6 +19,7 @@ import { aiArrivalTarget, arrivalProblem, arrivalSpot, arrive, expireReserves, r
 import { applySecondary, secondaryCommandStart, secondaryProblem, secondaryTurnEnd } from './rules/secondaries'
 import { actionProblem, MISSION_ACTION, missionBattleEnd, missionCommandEnd, missionTurnEnd, missionTurnStart, PRIMARY } from './rules/missions'
 import { chaosCommandStart, chaosMelee, chaosShooting, darkAscension, hatredOf, hatredUnit, pacted } from './rules/chaos'
+import { AMBUSH_RANGE, canObserve, endSuppression, KAUYON_FROM, observedBy, offersSpotting, spottedOf, suppressed, tauRangedDefence, tauShooting, tauShootingStart } from './rules/tau'
 import { apWorse, custodesCommandStart, custodesMelee, custodesShooting, markSwords, spendReadiness } from './rules/custodes'
 import { AEGIS_FNP, applyMortalWounds, resolveGroup, type AttackContext, type AttackGroup, type RerollHook, type RerollKind } from './combat/attack'
 import { moveProblem, planMove } from './rules/movement'
@@ -162,9 +163,12 @@ function defenceMods(s: GameState, p: WeaponProfile, target: UnitState) {
     ...implacable(target),
     ...(fnp ? { fnp } : {}),
     ...(fnpByModel ? { fnpByModel } : {}),
-    ...(hasAbility(target, 'aegisOfEmperor') ? { fnpMortal: AEGIS_FNP } : {}),
+    ...(hasAbility(target, 'aegisOfEmperor') ? { fnpMortal: AEGIS_FNP } : hasAbility(target, 'advancedArmour') ? { fnpMortal: ADVANCED_ARMOUR_FNP } : {}),
   }
 }
+
+/** Advanced Armour (Broadsides): Feel No Pain against mortal wounds */
+const ADVANCED_ARMOUR_FNP = 4
 
 /** Implacable Resilience (Overlord): −1 Damage for each attack allocated to that model, also inside the unit it leads. */
 function implacable(target: UnitState): { damageModByModel?: Record<string, number> } {
@@ -216,7 +220,7 @@ export const isDamaged = (u: UnitState) => {
 
 /** Every ranged weapon of the unit counts as Assault, so it may still shoot after an Advance. */
 export function assaultAll(s: GameState, unit: UnitState): boolean {
-  return riled(s, unit) || inOnslaught(s, unit) || imperativeOf(s, unit) === 'conqueror' || hasBuff(unit, 'suddenStorm') || doctrineOf(s, unit) === 'devastator' || hasBuff(unit, 'unlimitedEndurance') || hasAbility(unit, 'chosenMarauders') || hasBuff(unit, 'blackCrusade')
+  return riled(s, unit) || inOnslaught(s, unit) || imperativeOf(s, unit) === 'conqueror' || hasBuff(unit, 'suddenStorm') || doctrineOf(s, unit) === 'devastator' || hasBuff(unit, 'unlimitedEndurance') || hasAbility(unit, 'chosenMarauders') || hasBuff(unit, 'blackCrusade') || leadingAbility(unit, 'coldstarCommander')
 }
 
 function attackerBonuses(s: GameState, unit: UnitState) {
@@ -297,7 +301,8 @@ export function shootPlan(
   let closest = Infinity
   const deck = firingDeckWeapons(s, unit)
   for (const m of alive(unit)) {
-    const ranged = [...weaponsOf(m), ...(m === alive(unit)[0] ? deck : [])].filter((w) => w.profiles[0].range !== 'melee')
+    // DS8 Support Turret: the Shas'ui fires it only if the unit Remained Stationary
+    const ranged = [...weaponsOf(m), ...(m === alive(unit)[0] ? deck : [])].filter((w) => w.profiles[0].range !== 'melee' && (w.id !== 'supportTurret' || unit.move === 'none'))
     const cq = ranged.filter((w) => w.profiles[0].keywords.closeQuarters)
     const main = ranged.filter((w) => !w.profiles[0].keywords.closeQuarters)
     // close-quarters shooting (10.06): MONSTER/VEHICLE may use any non-Blast ranged weapon
@@ -397,6 +402,7 @@ export function shootPlan(
     if (guided(s, unit, target)) { notes.push('Guide +1'); hitMod++ }
     if (psychicGuidance(s, unit)) { notes.push('Psychic Guidance +1'); hitMod++ }
     if (hasBuff(target, 'lightningFastReactions')) { notes.push(tr('Lightning-fast Reactions −1')); hitMod-- }
+    if (suppressed(s, unit)) { notes.push(tr('Suppressed −1')); hitMod-- }
     const det = detachmentAttack(s, unit, target)
     if (det.hitMod) { notes.push(...det.hitNotes); hitMod += det.hitMod }
     if (det.sustained && !(g.sustainedHits ?? g.profile.keywords.sustainedHits)) g.sustainedHits = 1
@@ -443,6 +449,8 @@ export function shootPlan(
     if (onslaught && !g.notes.includes('Onslaught')) g.notes.push('Onslaught: Assault + Lethal Hits')
     custodesShooting(s, unit, target, g)
     chaosShooting(s, unit, target, g)
+    tauShooting(s, unit, target, g)
+    tauRangedDefence(target, g)
     plan.groups.push(g)
   }
   if (opts.snap)
@@ -515,6 +523,7 @@ export function meleeSetup(s: GameState, unit: UnitState, target: UnitState, p0:
   if (bonus.betterAp) { p = { ...p, ap: p.ap - 1 }; notes.push('Conqueror: AP +1') }
   if (imperativeOf(s, target) === 'protector' && battlelineSupport(s, target)) { hitMod--; hitModNotes.push(tr('Target’s Protector −1')) }
   if (hasBuff(target, 'lightningFastReactions')) { hitMod--; hitModNotes.push(tr('Lightning-fast Reactions −1')) }
+  if (suppressed(s, unit)) { hitMod--; hitModNotes.push(tr('Suppressed −1')) }
   const det = detachmentAttack(s, unit, target)
   if (det.hitMod) { hitMod += det.hitMod; hitModNotes.push(...det.hitNotes) }
   // Get Stuck In (War Horde): Orks' melee attacks have Sustained Hits 1; Swarming Instincts gives the same
@@ -738,7 +747,7 @@ export function validate(s: GameState, cmd: Command): Validation {
       if (s.phase !== 'shooting') return fail(tr('You can only shoot in the Shooting phase.'))
       if (unit.action) return fail(tr('The unit is performing a mission action and does not shoot this turn.'))
       if (unit.shot) return fail(tr('The unit has already shot in this phase.'))
-      if (unit.move === 'fallBack' && !canActAfterFallBack(s, unit) && !hasAbility(unit, 'warConstruct') && !hasAbility(unit, 'elevatedStrider')) return fail(tr('The unit fell back (Fall Back) this turn and cannot shoot.'))
+      if (unit.move === 'fallBack' && !canActAfterFallBack(s, unit) && !hasAbility(unit, 'warConstruct') && !hasAbility(unit, 'elevatedStrider') && !hasAbility(unit, 'battlesuitSupport')) return fail(tr('The unit fell back (Fall Back) this turn and cannot shoot.'))
       const target = findUnit(s, cmd.targetId)
       if (!target || isDestroyed(target) || target.owner === unit.owner) return fail(tr('Invalid target.'))
       const plan = shootPlan(s, unit, target, cmd)
@@ -966,6 +975,7 @@ function enterPhase(s: GameState, phase: Phase, r: Roller) {
     s.players[p].stratagemsThisPhase = []
     s.players[p].stratagemUnitsThisPhase = []
     if (s.players[p].rapidIngressUsed) s.players[p].rapidIngressUsed = false
+    if (s.players[p].spotted) delete s.players[p].spotted
   }
   for (const u of s.units) {
     if (u.shockedThisPhase) u.shockedThisPhase = false
@@ -974,6 +984,7 @@ function enterPhase(s: GameState, phase: Phase, r: Roller) {
   for (const u of s.embarked ?? []) if (u.embarkedThisPhase) delete u.embarkedThisPhase
   addLog(s, `— ${PHASE_NAME[phase]}: ${FACTION_NAME[s.activePlayer]} —`, 'minimal')
   if (phase === 'command') commandPhase(s, r)
+  if (phase === 'shooting') tauShootingStart(s, (u) => observerEligible(s, u))
   if (phase === 'fight') {
     selfDestruction(s, r)
     fightStartMechanicus(s, r)
@@ -1022,6 +1033,8 @@ export function shockFailChance(s: GameState, u: UnitState): number {
 }
 
 function commandPhase(s: GameState, r: Roller) {
+  // Suppression Volley lasts until the start of the suppressing player's next turn
+  endSuppression(s)
   // Omnissiah's Blessing lasts until the start of its player's next Command phase
   resetBlessings(s, s.activePlayer)
   cawlCommandStart(s, r)
@@ -1398,6 +1411,8 @@ export function apply(state: GameState, cmd: Command, r: Roller): GameState {
         reanimate(s, r)
         holdScoutedObjectives(s, s.activePlayer)
         holdScoutedObjectives(s, s.activePlayer, 'forTheDarkGods')
+        holdScoutedObjectives(s, s.activePlayer, 'fieldcraft')
+        coordinatedLeadership(s, r)
         missionCommandEnd(s)
       }
       const i = PHASES.indexOf(s.phase)
@@ -1932,6 +1947,8 @@ export function stratagemActions(s: GameState, unitId: string): ActionInfo[] {
         if (enemiesOf(s, u).some((e) => alive(e).length > 0 && unitNearObjective(e, o)))
           strat(`strat:${info.id}:${o.id}`, tr('📜 {name} ({cost} CP): target T{value}', { name: info.name, cost: info.cost, value: i + 1 }), { type: 'stratagem', id: info.id, unitId, targetId: o.id })
       })
+    } else if (info.id === 'temptingTrap') {
+      s.objectives.forEach((o, i) => strat(`strat:${info.id}:${o.id}`, tr('📜 {name} ({cost} CP): Trap objective {value}', { name: info.name, cost: info.cost, value: tr('O{value}', { value: i + 1 }) }), { type: 'stratagem', id: info.id, unitId, targetId: o.id }))
     } else if (TARGETED.has(info.id)) {
       // army entries aimed at an enemy unit (the Venatari's mine): one button per enemy
       for (const e of enemiesOf(s, u))
@@ -1960,6 +1977,11 @@ function resolveShooting(s: GameState, u: UnitState, t: UnitState, opts: { profi
     if (res.steps.some((st) => st.meta?.kind === 'hit' && (st.meta.auto || st.dice.some((d) => d.success)))) scored = true
     pushDice(s, `${u.name} → ${t.name}: ${g.weaponName}${g.notes.length ? ` [${g.notes.join(', ')}]` : ''}`, res.steps, res.summary)
     addLog(s, res.summary, 'standard')
+  }
+  // Suppression Volley (Strike Team): an INFANTRY target it hit is suppressed until the start of the T'au player's next turn
+  if (scored && !snap && hasAbility(u, 'suppressionVolley') && !isDestroyed(t) && hasKeyword(t, 'INFANTRY') && t.suppressedBy !== u.id) {
+    t.suppressedBy = u.id
+    addLog(s, tr('Suppression Volley: “{name}” is suppressed (−1 to its hit rolls until the start of your next turn).', { name: t.name }), 'minimal')
   }
   // Disruption Bombardment (Barbgaunts): an INFANTRY target it hit is disrupted until the end of its owner's next turn
   if (scored && hasAbility(u, 'disruptionBombardment') && !isDestroyed(t) && hasKeyword(t, 'INFANTRY') && !t.disrupted) {
@@ -2106,6 +2128,34 @@ function stratagemProblem(s: GameState, unit: UnitState, cmd: Extract<Command, {
       if (s.reaction?.unitId !== unit.id) return fail(tr('Only for a unit that the enemy has just chosen as a target.'))
       if (cmd.id === 'inAuramiteClad' && hasKeyword(unit, 'CUSTODIAN WARDENS')) return fail(tr('Not for Custodian Wardens.'))
       return OK
+    case 'spotTarget': {
+      if (!offersSpotting(unit)) return fail(tr('Only a MARKERLIGHT unit with For the Greater Good can be an Observer here.'))
+      if (!canObserve(unit) || !observerEligible(s, unit)) return fail(tr('The unit cannot be an Observer: it has shot, is Battle-shocked or cannot shoot in this phase.'))
+      if (!target || target.owner === me || isDestroyed(target)) return fail(tr('Choose an enemy unit.'))
+      const by = spottedOf(s, me)[target.id]
+      if (by === unit.id) return fail(tr('The unit already observes this enemy unit.'))
+      if (by) return fail(tr('Another Observer has already spotted this enemy unit.'))
+      return unitCanSee(s, unit, target) ? OK : fail(tr('The enemy unit is not visible to this unit.'))
+    }
+    case 'stopObserving':
+    case 'coordinateToEngage':
+      return observedBy(s, unit) && !unit.shot ? OK : fail(tr('Only for an Observer unit that has not shot yet.'))
+    case 'pointBlankAmbush':
+      if (s.round < KAUYON_FROM) return fail(tr('Not in the first and second battle rounds.'))
+      if (unit.shot) return fail(tr('The unit has already shot in this phase.'))
+      return enemiesOf(s, unit).some((e) => unitDistance(unit, e) <= AMBUSH_RANGE + EPS) ? OK : fail(tr('No enemy unit within {AMBUSH_RANGE}″.', { AMBUSH_RANGE }))
+    case 'temptingTrap': {
+      if (s.round < KAUYON_FROM) return fail(tr('Not in the first and second battle rounds.'))
+      if (unit.shot) return fail(tr('The unit has already shot in this phase.'))
+      const trap = s.players[me].trapId
+      if (trap) return cmd.targetId === trap ? OK : fail(tr('The Trap objective is already chosen.'))
+      const o = s.objectives.find((x) => x.id === cmd.targetId)
+      if (!o) return fail(tr('Choose an objective.'))
+      return pointInPolygon(o.pos, deploymentZone(s, other(s, me))) ? fail(tr('The Trap objective cannot be in the opponent’s deployment zone.')) : OK
+    }
+    case 'novaCharge':
+      if (unit.novaUsed) return fail(tr('Nova Charge has already been used (once per battle).'))
+      return unit.shot ? fail(tr('The unit has already shot in this phase.')) : OK
     case 'pactLethal':
     case 'pactSustained':
       if (!hasAbility(unit, 'darkPacts')) return fail(tr('The unit has no Dark Pacts.'))
@@ -2155,7 +2205,7 @@ function stratagemProblem(s: GameState, unit: UnitState, cmd: Extract<Command, {
 }
 
 /** Army Stratagems and abilities aimed at an enemy unit: the panel offers them once per enemy */
-const TARGETED = new Set<StratagemId>(['cascadeMine', 'focusOfHatred'])
+const TARGETED = new Set<StratagemId>(['cascadeMine', 'focusOfHatred', 'spotTarget'])
 
 /** Lord of Chaos: once per battle round, a Stratagem on his unit costs 1 CP less. */
 function costOf(s: GameState, u: UnitState, cost: number) {
@@ -2179,6 +2229,26 @@ function darkPact(s: GameState, u: UnitState, id: StratagemId, r: Roller) {
     + (buffs.includes('unholyBloodshed') ? tr(' Unholy Bloodshed: Devastating Wounds.') : ''), 'minimal')
 }
 
+/** For the Greater Good: an Observer must be able to shoot in this phase (after an Advance only with Assault weapons or a
+ * marker drone, after a Fall Back only when it may shoot then; not in engagement range, not during a mission action). */
+function observerEligible(s: GameState, u: UnitState): boolean {
+  if (u.action || isEngaged(s, u)) return false
+  if (u.move === 'fallBack' && !canActAfterFallBack(s, u) && !hasAbility(u, 'battlesuitSupport')) return false
+  if (u.move === 'advance' && !hasWargear(u, 'markerDrone') && !assaultAll(s, u) && !alive(u).some((m) => weaponsOf(m).some((w) => w.profiles[0].keywords.assault))) return false
+  return true
+}
+
+/** Coordinated Leadership (Ethereal): at the end of the Command phase, a D6 for each Ethereal: 4+ is 1 CP. */
+function coordinatedLeadership(s: GameState, r: Roller) {
+  for (const u of unitsOf(s, s.activePlayer)) {
+    if (isDestroyed(u) || !hasAbility(u, 'coordinatedLeadership')) continue
+    const v = r.d6()
+    if (v >= 4) s.players[u.owner].cp++
+    pushDice(s, tr('Coordinated Leadership: {name}', { name: u.name }), [{ label: 'D6', target: '4+', dice: [{ value: v, success: v >= 4 }] }],
+      v >= 4 ? tr('{name}: Coordinated Leadership — +1 CP.', { name: u.name }) : tr('{name}: Coordinated Leadership — no CP.', { name: u.name }))
+  }
+}
+
 /** Neutronium Cascade Mine: an enemy unit within this distance */
 const CASCADE_RANGE = 3
 
@@ -2189,6 +2259,21 @@ function applyFree(s: GameState, u: UnitState, cmd: Extract<Command, { type: 'st
   if (cmd.id === 'daemonicOrdnance') {
     ;(u.phaseBuffs ??= []).push(cmd.id)
     addLog(s, tr('{name}: Daemonic Ordnance — Devastating Wounds and Hazardous until the end of the phase.', { name: u.name }), 'minimal')
+    return
+  }
+  if (cmd.id === 'spotTarget' || cmd.id === 'stopObserving') {
+    const map = (s.players[u.owner].spotted ??= {})
+    for (const e of Object.keys(map)) if (map[e] === u.id) delete map[e]
+    if (cmd.id === 'stopObserving') { addLog(s, tr('For the Greater Good: “{name}” is no longer an Observer.', { name: u.name }), 'minimal'); return }
+    const t = findUnit(s, cmd.targetId!)!
+    map[t.id] = u.id
+    addLog(s, tr('For the Greater Good: “{name}” observes “{target}”.', { name: u.name, target: t.name }), 'minimal')
+    return
+  }
+  if (cmd.id === 'novaCharge') {
+    u.novaUsed = true
+    ;(u.phaseBuffs ??= []).push(cmd.id)
+    addLog(s, tr('{name}: Nova Charge — the main gun has Devastating Wounds until the end of the phase.', { name: u.name }), 'minimal')
     return
   }
   if (cmd.id === 'focusOfHatred') {
@@ -2288,6 +2373,12 @@ function applyStratagem(s: GameState, cmd: Extract<Command, { type: 'stratagem' 
     addLog(s, `${u.name}: ${info.text}`, 'standard')
   }
   const t = cmd.targetId ? findUnit(s, cmd.targetId) : undefined
+  // A Tempting Trap: the first use chooses the Trap objective for the rest of the battle
+  if (cmd.id === 'temptingTrap' && !s.players[me].trapId) {
+    s.players[me].trapId = cmd.targetId
+    const n = s.objectives.findIndex((o) => o.id === cmd.targetId) + 1
+    addLog(s, tr('A Tempting Trap: objective {value} becomes the Trap objective until the end of the battle.', { value: tr('O{value}', { value: n }) }), 'minimal')
+  }
   switch (cmd.id) {
     case 'fireOverwatch':
       resolveShooting(s, u, t!, {}, r, true)
@@ -2404,9 +2495,14 @@ function applyStratagem(s: GameState, cmd: Extract<Command, { type: 'stratagem' 
 /** Disruption Bombardment: −2″ to Move and −2 to Advance and Charge rolls */
 export const DISRUPTION = 2
 
+/** Coldstar Commander: Move of the unit it leads */
+const COLDSTAR_MOVE = 12
+
 export function maxMove(u: UnitState): number {
   const cut = u.disrupted ? DISRUPTION : 0
-  const m = Math.max(0, Math.min(...alive(u).map((x) => profileOf(x).m)) - cut) + (hasBuff(u, 'fungusFuelInjection') ? FUNGUS_BONUS : 0)
+  // Coldstar Commander: the unit it leads has Move 12″
+  const base = leadingAbility(u, 'coldstarCommander') ? COLDSTAR_MOVE : Math.min(...alive(u).map((x) => profileOf(x).m))
+  const m = Math.max(0, base - cut) + (hasBuff(u, 'fungusFuelInjection') ? FUNGUS_BONUS : 0)
   return u.advanceRoll !== null ? m + Math.max(0, u.advanceRoll - cut) : m
 }
 
