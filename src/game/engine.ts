@@ -1926,6 +1926,10 @@ export function stratagemActions(s: GameState, unitId: string): ActionInfo[] {
         if (enemiesOf(s, u).some((e) => alive(e).length > 0 && unitNearObjective(e, o)))
           strat(`strat:${info.id}:${o.id}`, tr('📜 {name} ({cost} CP): target T{value}', { name: info.name, cost: info.cost, value: i + 1 }), { type: 'stratagem', id: info.id, unitId, targetId: o.id })
       })
+    } else if (TARGETED.has(info.id)) {
+      // army entries aimed at an enemy unit (the Venatari's mine): one button per enemy
+      for (const e of enemiesOf(s, u))
+        strat(`strat:${info.id}:${e.id}`, tr('📜 {name} ({cost} CP): target “{name2}”', { name: info.name, cost: info.cost, name2: e.name }), { type: 'stratagem', id: info.id, unitId, targetId: e.id })
     } else strat(`strat:${info.id}`, `📜 ${info.name} (${info.cost} CP)`, { type: 'stratagem', id: info.id, unitId })
   }
   return out
@@ -2117,6 +2121,9 @@ function stratagemProblem(s: GameState, unit: UnitState, cmd: Extract<Command, {
     }
   }
 }
+
+/** Army Stratagems and abilities aimed at an enemy unit: the panel offers them once per enemy */
+const TARGETED = new Set<StratagemId>(['cascadeMine'])
 
 /** Neutronium Cascade Mine: an enemy unit within this distance */
 const CASCADE_RANGE = 3

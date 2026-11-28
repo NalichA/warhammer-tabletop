@@ -3577,6 +3577,7 @@ const catalog: Catalog = {
   "📜 Stratagems": "📜 Стратагемы",
   "📜 Stratagems: {value} of {length} available": "📜 Стратагемы: {value} из {length} доступны",
   "📜 {name} ({cost} CP): target T{value}": "📜 {name} ({cost} CP): цель Ц{value}",
+  "📜 {name} ({cost} CP): target “{name2}”": "📜 {name} ({cost} CP): цель «{name2}»",
   "📥 Paste code": "📥 Вставить код",
   "📷 Model photos": "📷 Фото моделей",
   "🔄 Swap for 1 CP": "🔄 Сменить за 1 CP",

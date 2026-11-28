@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { composeUnit, listPoints, presetList } from '../army/armyList'
 import { applyMortalWounds } from '../combat/attack'
 import { seededRoller } from '../dice/dice'
-import { apply, meleeSetup, shootPlan, validate } from '../engine'
+import { apply, meleeSetup, shootPlan, stratagemActions, validate } from '../engine'
 import { alive, newUnit } from '../gameState'
 import { WEAPONS } from '../data/datasheets'
 import type { GameState, Vec } from '../types'
@@ -131,6 +131,7 @@ describe('Adeptus Custodes: weapons and abilities', () => {
     const cmd = { type: 'stratagem' as const, id: 'cascadeMine' as const, unitId: ven.id, targetId: foe.id }
     expect(validate(s, cmd)).toEqual({ ok: true })
     const after = apply(s, cmd, seededRoller(7))
+    expect(stratagemActions(s, ven.id).some((a) => a.cmd?.type === 'stratagem' && a.cmd.id === 'cascadeMine' && a.cmd.targetId === foe.id)).toBe(true) // the panel offers it
     expect(after.units.find((u) => u.id === ven.id)!.mineUsed).toBe(true)
     expect(validate(after, cmd).ok).toBe(false)
   })
