@@ -321,11 +321,11 @@ export function updateObjectiveControl(s: GameState) {
   }
 }
 
-const HOLD_RULE: Record<'objectiveScouted' | 'thievinScavengers', string> = { objectiveScouted: 'Objective Scouted', thievinScavengers: 'Thievin’ Scavengers' }
+const HOLD_RULE: Record<'objectiveScouted' | 'thievinScavengers' | 'forTheDarkGods', string> = { objectiveScouted: 'Objective Scouted', thievinScavengers: 'Thievin’ Scavengers', forTheDarkGods: 'For the Dark Gods' }
 
 /** Objective Scouted (end of the owner's Command phase) and Thievin' Scavengers (end of the owner's Movement phase):
  * a unit with `ability` near an objective its army controls keeps it. */
-export function holdScoutedObjectives(s: GameState, p: PlayerId, ability: 'objectiveScouted' | 'thievinScavengers' = 'objectiveScouted') {
+export function holdScoutedObjectives(s: GameState, p: PlayerId, ability: 'objectiveScouted' | 'thievinScavengers' | 'forTheDarkGods' = 'objectiveScouted') {
   for (const o of s.objectives)
     if (o.held !== p && o.controller === p && s.units.some((u) => u.owner === p && !isDestroyed(u) && hasAbility(u, ability) && !u.battleShocked && unitNearObjective(u, o))) {
       o.held = p

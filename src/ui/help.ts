@@ -154,7 +154,7 @@ export interface TutorialStart {
 
 const myUnits = (g: GameState, p: PlayerId) => g.units.filter((u) => u.owner === p)
 
-const FACTION_COLOR: Record<PlayerId, string> = { marines: tr('blue'), orks: tr('green'), tyranids: tr('pink-red'), necrons: tr('silver'), aeldari: tr('purple'), adeptus_mechanicus: tr('red-and-brass'), adeptus_custodes: tr('gold') }
+const FACTION_COLOR: Record<PlayerId, string> = { marines: tr('blue'), orks: tr('green'), tyranids: tr('pink-red'), necrons: tr('silver'), aeldari: tr('purple'), adeptus_mechanicus: tr('red-and-brass'), adeptus_custodes: tr('gold'), chaos_space_marines: tr('black and red') }
 
 export const LESSONS: Lesson[] = [
   {

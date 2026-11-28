@@ -39,6 +39,7 @@ describe('unit points', () => {
     expect(total('aeldari')).toEqual({ points: 315, exact: true })
     expect(total('adeptus_mechanicus')).toEqual({ points: 865, exact: false }) // 3 Kastelans are pro-rated
     expect(total('adeptus_custodes')).toEqual({ points: 1170, exact: true }) // the Combat Patrol box of 2026
+    expect(total('chaos_space_marines')).toEqual({ points: 450, exact: true })
     for (const f of FACTIONS) expect(total(f).points).toBeGreaterThan(0)
   })
 

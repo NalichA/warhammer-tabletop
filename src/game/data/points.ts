@@ -103,6 +103,19 @@ export const POINTS: Record<string, PointsBracket[]> = {
   venatari: [{ models: 3, points: 255 }],
   contemptorAchillus: [{ models: 1, points: 230 }],
   contemptorGalatus: [{ models: 1, points: 220 }],
+  // Chaos Space Marines: "YOUR (1ST) UNIT COSTS" of Wahapedia's 11th-edition datasheets (App. 2.8.1, read 2026-11-28)
+  chaosLord: [{ models: 1, points: 95 }],
+  darkApostle: [{ models: 3, points: 70 }],
+  masterOfPossession: [{ models: 1, points: 65 }],
+  legionaries: [{ models: 5, points: 95 }, { models: 10, points: 180 }],
+  chosen: [{ models: 5, points: 140 }, { models: 10, points: 280 }],
+  cultistMob: [{ models: 10, points: 50 }, { models: 20, points: 90 }],
+  possessed: [{ models: 5, points: 130 }, { models: 10, points: 260 }],
+  chaosTerminators: [{ models: 5, points: 185 }, { models: 10, points: 370 }],
+  havocs: [{ models: 5, points: 135 }],
+  helbrute: [{ models: 1, points: 125 }],
+  forgefiend: [{ models: 1, points: 155 }],
+  chaosRhino: [{ models: 1, points: 65 }],
 }
 
 /**
@@ -129,6 +142,12 @@ export const POINTS_LATER: Record<string, { fromCopy: number; brackets: PointsBr
   venatari: { fromCopy: 3, brackets: [{ models: 3, points: 280 }] },
   contemptorAchillus: { fromCopy: 3, brackets: [{ models: 1, points: 260 }] },
   contemptorGalatus: { fromCopy: 3, brackets: [{ models: 1, points: 250 }] },
+  chosen: { fromCopy: 3, brackets: [{ models: 5, points: 150 }, { models: 10, points: 290 }] },
+  possessed: { fromCopy: 3, brackets: [{ models: 5, points: 150 }, { models: 10, points: 280 }] },
+  chaosTerminators: { fromCopy: 3, brackets: [{ models: 5, points: 215 }, { models: 10, points: 400 }] },
+  havocs: { fromCopy: 3, brackets: [{ models: 5, points: 145 }] },
+  forgefiend: { fromCopy: 3, brackets: [{ models: 1, points: 165 }] },
+  chaosRhino: { fromCopy: 4, brackets: [{ models: 1, points: 75 }] },
   dunerider: { fromCopy: 4, brackets: [{ models: 1, points: 85 }] },
   rhino: { fromCopy: 4, brackets: [{ models: 1, points: 80 }] },
   predatorAnnihilator: { fromCopy: 3, brackets: [{ models: 1, points: 145 }] },

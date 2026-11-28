@@ -123,6 +123,18 @@ export const COMPOSITION: Record<string, { leader?: string; pattern: string[] }>
   venatari: { pattern: ['venatari'] },
   contemptorAchillus: { pattern: ['contemptorAchillus'] },
   contemptorGalatus: { pattern: ['contemptorGalatus'] },
+  chaosLord: { pattern: ['chaosLord'] },
+  darkApostle: { leader: 'darkApostle', pattern: ['darkDisciple'] },
+  masterOfPossession: { pattern: ['masterOfPossession'] },
+  legionaries: { leader: 'aspiringChampion', pattern: ['legionary', 'legionary', 'legionaryHeavyBolter', 'legionary', 'legionary', 'legionary', 'legionaryMelta', 'legionary', 'legionary'] },
+  chosen: { pattern: ['chosen'] },
+  cultistMob: { pattern: ['cultist'] },
+  possessed: { pattern: ['possessed'] },
+  chaosTerminators: { pattern: ['chaosTerminator'] },
+  havocs: { leader: 'havocChampion', pattern: ['havocAutocannon', 'havocAutocannon', 'havocLascannon', 'havocLascannon'] },
+  helbrute: { pattern: ['helbrute'] },
+  forgefiend: { pattern: ['forgefiend'] },
+  chaosRhino: { pattern: ['chaosRhino'] },
 }
 
 /** Model profile ids of a unit of `size` models, with the chosen wargear if any. */
@@ -275,6 +287,13 @@ export const PRESETS: Record<PlayerId, Record<PointsLimit, ListEntry[]>> = {
     1500: [...u('shieldCaptain', 1), ...u('sentinelGuard', 3, 2), ...u('venatari', 3), ...u('contemptorAchillus', 1)],
     2000: [...u('shieldCaptain', 1), ...u('bladeChampion', 1), ...u('sentinelGuard', 3, 2), ...u('custodianGuard', 3), ...u('venatari', 3), ...u('custodianWardens', 3), ...u('contemptorAchillus', 1)],
     2500: [...u('shieldCaptain', 1), ...u('bladeChampion', 1), ...u('sentinelGuard', 3, 2), ...u('custodianGuard', 3), ...u('venatari', 3), ...u('custodianWardens', 3), ...u('allarus', 3), ...u('contemptorAchillus', 1), ...u('contemptorGalatus', 1)],
+  },
+  chaos_space_marines: {
+    500: [...u('chaosLord', 1), ...u('legionaries', 10), ...u('cultistMob', 10), ...u('helbrute', 1)],
+    1000: [...u('chaosLord', 1), ...u('darkApostle', 3), ...u('legionaries', 10, 2), ...u('cultistMob', 10), ...u('possessed', 5), ...u('havocs', 5), ...u('helbrute', 1)],
+    1500: [...u('chaosLord', 1), ...u('darkApostle', 3), ...u('masterOfPossession', 1), ...u('legionaries', 10, 2), ...u('cultistMob', 20), ...u('possessed', 5), ...u('havocs', 5), ...u('chaosTerminators', 5), ...u('helbrute', 1), ...u('forgefiend', 1)],
+    2000: [...u('chaosLord', 1), ...u('darkApostle', 3), ...u('masterOfPossession', 1), ...u('legionaries', 10, 3), ...u('chosen', 5), ...u('cultistMob', 20), ...u('possessed', 10), ...u('havocs', 5), ...u('chaosTerminators', 5), ...u('helbrute', 1, 2), ...u('forgefiend', 1)],
+    2500: [...u('chaosLord', 1, 2), ...u('darkApostle', 3), ...u('masterOfPossession', 1), ...u('legionaries', 10, 3), ...u('chosen', 5), ...u('cultistMob', 20), ...u('cultistMob', 10), ...u('possessed', 10), ...u('havocs', 5), ...u('chaosTerminators', 5, 2), ...u('helbrute', 1, 2), ...u('forgefiend', 1, 2)],
   },
 }
 

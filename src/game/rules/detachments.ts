@@ -45,6 +45,11 @@ export const DETACHMENT_RULE: Record<PlayerId, DetachmentRule> = {
     text: tr('When an Adeptus Custodes unit is selected to fight, its melee attacks get Sustained Hits 1 or Lethal Hits.'),
     note: tr('The game picks the better one for each attack: Lethal Hits when the weapon wounds the target only on a 5+ or 6+, Sustained Hits 1 otherwise.'),
   },
+  chaos_space_marines: {
+    name: tr('Focus of Hatred'), nameEn: 'Focus of Hatred',
+    text: tr('At the start of your Command phase pick an enemy unit as the focus of hatred: until your next Command phase, attacks of your Heretic Astartes (not the Damned cultists) against it re-roll the hit roll.'),
+    note: tr('The game picks the toughest enemy unit; in your Command phase you can pick another one with a button in the Stratagem panel.'),
+  },
 }
 
 export const DOCTRINE_NAME: Record<CombatDoctrine, string> = { assault: tr('Assault|doctrine'), devastator: tr('Devastator|doctrine'), tactical: tr('Tactical|doctrine') }

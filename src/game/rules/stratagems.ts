@@ -31,7 +31,7 @@ export interface StratagemInfo {
   buff?: 'phase' | 'turn'
   /** not a Stratagem but used through the same panel, free and outside the Stratagem limits: a Martial Ka'tah stance
    * (spends the unit's readiness) or a once-per-battle ability */
-  free?: 'katah' | 'ability'
+  free?: 'katah' | 'ability' | 'pact'
 }
 
 export interface Requirement {
@@ -133,6 +133,7 @@ export const DETACHMENT: Record<PlayerId, string> = {
   aeldari: 'Warhost',
   adeptus_mechanicus: 'Rad-Zone Corps',
   adeptus_custodes: 'Guardians of the Throne',
+  chaos_space_marines: 'Veterans of the Long War',
 }
 
 export const FACTION_STRATAGEMS: StratagemInfo[] = [
@@ -251,6 +252,44 @@ export const CUSTODES_STRATAGEMS: StratagemInfo[] = [
 ]
 for (const x of CUSTODES_STRATAGEMS) STRATAGEMS[x.id] = x
 
+/** Chaos Space Marines: Veterans of the Long War Stratagems, the Dark Pacts, Daemonic Ordnance and Focus of Hatred. */
+export const CHAOS_STRATAGEMS: StratagemInfo[] = [
+  {
+    id: 'letTheGalaxyBurn', faction: 'chaos_space_marines', name: tr('Let the Galaxy Burn'), nameEn: 'Let the Galaxy Burn', cost: 1, phases: ['shooting'], buff: 'phase',
+    text: tr('A unit that has not shot yet: until the end of the phase its ranged weapons ignore cover, and its Torrent weapons make 6 attacks.'),
+    when: tr('When the target sits in cover, or the unit has flamers.'),
+    requires: { any: [['HERETIC ASTARTES']], label: tr('Heretic Astartes unit') },
+  },
+  {
+    id: 'blackCrusade', faction: 'chaos_space_marines', name: tr('Black Crusade'), nameEn: 'Black Crusade', cost: 1, phases: ['movement'], buff: 'turn',
+    text: tr('Infantry: until the end of the turn the unit can shoot after an Advance or a Fall Back, and its bolt pistols, boltguns and combi-bolters have Devastating Wounds.'),
+    when: tr('When Legionaries must run to an objective and still shoot, or leave a melee and shoot.'),
+    requires: { any: [['INFANTRY', 'HERETIC ASTARTES']], label: tr('Heretic Astartes INFANTRY') },
+  },
+  {
+    id: 'pactLethal', faction: 'chaos_space_marines', free: 'pact', name: tr('Dark Pact: Lethal Hits'), nameEn: 'Dark Pact (Lethal Hits)', cost: 0, phases: ['shooting', 'fight'], turn: 'either', buff: 'phase',
+    text: tr('Dark Pact: a Leadership test (a fail = D3 mortal wounds to the unit), then until the end of the phase its weapons have Lethal Hits.'),
+    when: tr('Against tough targets that the weapons wound only on 5+ or 6+: every 6 to hit wounds automatically.'),
+  },
+  {
+    id: 'pactSustained', faction: 'chaos_space_marines', free: 'pact', name: tr('Dark Pact: Sustained Hits'), nameEn: 'Dark Pact (Sustained Hits)', cost: 0, phases: ['shooting', 'fight'], turn: 'either', buff: 'phase',
+    text: tr('Dark Pact: a Leadership test (a fail = D3 mortal wounds to the unit), then until the end of the phase its weapons have Sustained Hits 1.'),
+    when: tr('Against infantry the weapons wound easily: every 6 to hit is one more hit.'),
+  },
+  {
+    id: 'daemonicOrdnance', faction: 'chaos_space_marines', free: 'ability', name: tr('Daemonic Ordnance'), nameEn: 'Daemonic Ordnance', cost: 0, phases: ['shooting'], buff: 'phase',
+    text: tr('Before the Forgefiend shoots: until the end of the phase its ranged weapons have Devastating Wounds and Hazardous.'),
+    when: tr('Against vehicles and elite infantry: each 6 to wound is mortal wounds, at the risk of a hazard roll per gun.'),
+    requires: { any: [['FORGEFIEND']], label: tr('Forgefiend') },
+  },
+  {
+    id: 'focusOfHatred', faction: 'chaos_space_marines', free: 'ability', name: tr('Focus of Hatred'), nameEn: 'Focus of Hatred', cost: 0, phases: ['command'],
+    text: tr('Pick another enemy unit as the focus of hatred: until your next Command phase your Heretic Astartes re-roll hit rolls against it.'),
+    when: tr('When the unit you will attack most this turn is not the toughest one.'),
+  },
+]
+for (const x of CHAOS_STRATAGEMS) STRATAGEMS[x.id] = x
+
 /** Stratagems of the same detachments that are not playable yet: they are used in the opponent's turn or need rules the
  * game does not have. Listed on the army screen so the player knows what the full detachment has. */
 export interface LaterStratagem { faction: PlayerId; name: string; nameEn: string; cost: number; why: string }
@@ -271,6 +310,9 @@ export const LATER_STRATAGEMS: LaterStratagem[] = [
   { faction: 'adeptus_mechanicus', name: tr('Pre-set Purge'), nameEn: 'Pre-Calibrated Purge Solution', cost: 1, why: tr('will appear later') },
   { faction: 'adeptus_custodes', name: tr('Shield of Honour'), nameEn: 'Shield of Honour', cost: 1, why: tr('needs the choice of targets of each enemy model') },
   { faction: 'adeptus_custodes', name: tr('Swift as the Eagle'), nameEn: 'Swift as the Eagle', cost: 1, why: tr('needs movement in the opponent’s turn') },
+  { faction: 'chaos_space_marines', name: tr('Endless Ire'), nameEn: 'Endless Ire', cost: 2, why: tr('the focus of hatred can be changed in your Command phase') },
+  { faction: 'chaos_space_marines', name: tr('Bringers of Despair'), nameEn: 'Bringers of Despair', cost: 1, why: tr('will appear later') },
+  { faction: 'chaos_space_marines', name: tr('Millennia of Experience'), nameEn: 'Millennia of Experience', cost: 1, why: tr('needs movement in the opponent’s turn') },
 ]
 
 // ---------------------------------------------------------------- reactions (core, 11th edition)
@@ -355,6 +397,12 @@ export const FACTION_REACTIONS: StratagemInfo[] = [
 ]
 FACTION_REACTIONS.push(
   {
+    id: 'contemptuousDisregard', faction: 'chaos_space_marines', name: tr('Contemptuous Disregard'), nameEn: 'Contemptuous Disregard', cost: 1, phases: ['shooting', 'fight'], turn: 'either', window: 'onTargeted', buff: 'phase',
+    text: tr('When an enemy unit has picked your Heretic Astartes unit (not the Damned) as a target: the AP of its attacks against you is 1 worse until it finishes attacking.'),
+    when: tr('Against AP −1…−2 weapons on marines: the 3+ save works again.'),
+    requires: { any: [['HERETIC ASTARTES']], label: tr('Heretic Astartes unit') },
+  },
+  {
     id: 'inAuramiteClad', faction: 'adeptus_custodes', name: tr('In Auramite Clad'), nameEn: 'In Auramite Clad', cost: 1, phases: ['shooting', 'fight'], turn: 'either', window: 'onTargeted', buff: 'phase',
     text: tr('When an enemy unit has picked your Adeptus Custodes unit (not Custodian Wardens) as a target: the AP of its attacks against you is 1 worse until it finishes attacking.'),
     when: tr('Against AP −2…−3 weapons: the Custodians’ 2+ armour saves on 4+ or 5+ instead of falling back on the invulnerable save.'),
@@ -370,6 +418,10 @@ for (const x of FACTION_REACTIONS) STRATAGEMS[x.id] = x
 
 /** The other languages show their translated name with the official English one beside it; English shows only the official name. */
 export const showOfficialName = locale !== 'en'
+
+/** The cost label of a free entry: a ka'tah, a Dark Pact or a free ability (undefined for a real Stratagem). */
+export const freeLabel = (info: StratagemInfo): string | undefined =>
+  info.free === 'katah' ? tr('ka’tah, free') : info.free === 'pact' ? tr('Dark Pact, free') : info.free ? tr('free') : undefined
 if (!showOfficialName) {
   for (const x of Object.values(STRATAGEMS)) x.name = x.nameEn
   for (const x of LATER_STRATAGEMS) x.name = x.nameEn
