@@ -40,6 +40,11 @@ export const DETACHMENT_RULE: Record<PlayerId, DetachmentRule> = {
     text: tr('At the start of the battle — a bombardment of the enemy deployment zone: each enemy unit there either goes to ground (Battle-shock; on a 5+ — D3 mortal wounds) or holds (on a 3+ — D3 mortal wounds). In rounds 2–5, at the start of your Command phase — “fallout”: each enemy unit in its deployment zone takes 1 mortal wound on a 3+ and takes a Battle-shock test.'),
     note: tr('Going to ground or holding is decided by the game for the unit’s owner: a unit that D3 mortal wounds could wipe out (3 wounds or fewer) goes to ground, the rest hold.'),
   },
+  adeptus_custodes: {
+    name: tr('Martial Mastery'), nameEn: 'Martial Mastery',
+    text: tr('When an Adeptus Custodes unit is selected to fight, its melee attacks get Sustained Hits 1 or Lethal Hits.'),
+    note: tr('The game picks the better one for each attack: Lethal Hits when the weapon wounds the target only on a 5+ or 6+, Sustained Hits 1 otherwise.'),
+  },
 }
 
 export const DOCTRINE_NAME: Record<CombatDoctrine, string> = { assault: tr('Assault|doctrine'), devastator: tr('Devastator|doctrine'), tactical: tr('Tactical|doctrine') }

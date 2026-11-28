@@ -70,7 +70,7 @@ export function ReactionPrompt({ game, human }: { game: GameState; human: Player
     <li key={o.title} className="rounded border border-stone-600 p-2">
       <div className="font-semibold">{o.title}</div>
       <div className="text-sm text-stone-300">{o.why}</div>
-      <button ref={i === 0 ? primary : undefined} className="btn btn-primary mt-2 w-full" onClick={() => dispatch(o.cmd)}>{tr('Use ({cost} CP)', { cost: STRATAGEMS[o.cmd.id].cost })}</button>
+      <button ref={i === 0 ? primary : undefined} className="btn btn-primary mt-2 w-full" onClick={() => dispatch(o.cmd)}>{STRATAGEMS[o.cmd.id].free ? tr('Use (free)') : tr('Use ({cost} CP)', { cost: STRATAGEMS[o.cmd.id].cost })}</button>
     </li>
   )
   // a big army can have a reaction for almost every unit: the title and «Skip» stay on screen, the options scroll

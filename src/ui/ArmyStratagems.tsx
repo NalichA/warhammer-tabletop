@@ -23,7 +23,7 @@ export function ArmyStratagems({ faction, datasheetIds, noDetachment = false }: 
         {all.map(({ info, available, why }) => (
           <li key={info.id} className={available ? 'text-stone-200' : 'text-stone-500'}>
             <span className={available ? 'text-emerald-400' : 'text-amber-400'}>{available ? '✓' : '✗'}</span> {info.name}{' '}
-            <span className="text-stone-500">({showOfficialName ? `${info.nameEn}, ` : ''}{info.cost} CP{info.faction ? '' : tr(', shared')})</span>
+            <span className="text-stone-500">({showOfficialName ? `${info.nameEn}, ` : ''}{info.free === 'katah' ? tr('ka’tah, free') : info.free ? tr('once per battle, free') : `${info.cost} CP`}{info.faction ? '' : tr(', shared')})</span>
             {!available && <span className="block pl-4 text-amber-300">{why}</span>}
           </li>
         ))}

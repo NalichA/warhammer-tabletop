@@ -8,8 +8,8 @@ export interface Vec {
 }
 
 /** A side on the table is identified by its faction. A battle has exactly two distinct sides. */
-export type PlayerId = 'marines' | 'orks' | 'tyranids' | 'necrons' | 'aeldari' | 'adeptus_mechanicus'
-export const FACTIONS: PlayerId[] = ['marines', 'orks', 'tyranids', 'necrons', 'aeldari', 'adeptus_mechanicus']
+export type PlayerId = 'marines' | 'orks' | 'tyranids' | 'necrons' | 'aeldari' | 'adeptus_mechanicus' | 'adeptus_custodes'
+export const FACTIONS: PlayerId[] = ['marines', 'orks', 'tyranids', 'necrons', 'aeldari', 'adeptus_mechanicus', 'adeptus_custodes']
 export type Phase = 'command' | 'movement' | 'shooting' | 'charge' | 'fight'
 export const PHASES: Phase[] = ['command', 'movement', 'shooting', 'charge', 'fight']
 
@@ -41,6 +41,12 @@ export interface WeaponKeywords {
   ignoresCover?: boolean
   /** Precision: wounds are allocated to a CHARACTER model of the target unit first */
   precision?: boolean
+  /** Melta X: +X Damage against a target within half range */
+  melta?: number
+  /** Lance: +1 to the wound roll if the bearer's unit charged this turn */
+  lance?: boolean
+  /** the weapon's Sustained Hits work only against non-MONSTER / non-VEHICLE targets */
+  sustainedNonMV?: boolean
 }
 
 export interface WeaponProfile {
@@ -159,6 +165,24 @@ export type AbilityId =
   | 'canticles'
   | 'mechanicusBodyguard'
   | 'selfRepair'
+  // Adeptus Custodes
+  | 'martialKatah'
+  | 'aegisOfEmperor'
+  | 'aquilaCommander'
+  | 'masterOfKatahs'
+  | 'vengefulSurge'
+  | 'captainShield'
+  | 'standVigil'
+  | 'praesidiumShield'
+  | 'impenetrableDefence'
+  | 'takeWing'
+  | 'cascadeMine'
+  | 'strikeFromSkies'
+  | 'unyieldingAncient'
+  | 'livingFortress'
+  | 'slayerOfTyrants'
+  | 'swiftOnslaught'
+  | 'swordOfThrone'
   // Orks beyond the Introductory Set
   | 'mightIsRight'
   | 'intimidatingMotivation'
@@ -331,6 +355,16 @@ export interface UnitState {
   setUpThisTurn?: boolean
   /** Rapid or Emergency disembark: no charge this turn */
   noChargeThisTurn?: boolean
+  /** Martial Ka'tah (Adeptus Custodes): the unit is readied and may use one ka'tah (absent = not readied) */
+  readied?: boolean
+  /** Master of Ka'tahs: the battle round in which it readied this unit again (once per battle round) */
+  masterRound?: number
+  /** Superhuman Focus: the battle round in which it readied this unit (once per battle round) */
+  focusRound?: number
+  /** Neutronium Cascade Mine already used (once per battle; absent until then) */
+  mineUsed?: boolean
+  /** Sword of the Throne (Blade Champion): the enemy unit it has marked */
+  markId?: string
 }
 
 export type SecondaryId =
@@ -489,6 +523,9 @@ export type StratagemId =
   // army (detachment) reactions: when targeted by an attack, and after one
   | 'armourOfContempt' | 'aWorthyDeath' | 'orksNeverBeaten' | 'rapidRegeneration' | 'deathFrenzy' | 'lightningFastReactions'
   | 'balefulHalo' | 'bulwarkImperative' | 'undyingLegions'
+  // Adeptus Custodes: Guardians of the Throne Stratagems, and the Martial Ka'tah stances (free, used through the same panel)
+  | 'superhumanFocus' | 'inAuramiteClad' | 'primeTarget' | 'unlimitedEndurance'
+  | 'salvus' | 'dacatarai' | 'rendax' | 'kaptaris' | 'cascadeMine'
 export const IMPERATIVES: Imperative[] = ['protector', 'conqueror']
 
 export interface PendingCharge {

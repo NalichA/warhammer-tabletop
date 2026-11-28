@@ -70,7 +70,8 @@ describe('army list rules', () => {
       for (const limit of POINTS_LIMITS) {
         const list = presetList(f, limit)
         expect(listProblems(f, list), `${f} ${limit}`).toEqual([])
-        expect(listPoints(list)).toBeGreaterThan(limit * 0.85)
+        // the Custodes 1500 is exactly the Combat Patrol box (≈1170, Andrei's choice, docs/custodes.md)
+        if (!(f === 'adeptus_custodes' && limit === 1500)) expect(listPoints(list)).toBeGreaterThan(limit * 0.85)
       }
     // the table in docs/armies.md
     const totals = Object.fromEntries(FACTIONS.map((f) => [f, POINTS_LIMITS.map((l) => listPoints(presetList(f, l)))]))
@@ -81,6 +82,7 @@ describe('army list rules', () => {
       necrons: [495, 990, 1475, 1985, 2500],
       aeldari: [480, 980, 1460, 1985, 2445],
       adeptus_mechanicus: [490, 970, 1495, 1985, 2485],
+      adeptus_custodes: [445, 915, 1170, 1880, 2370],
     })
   })
 

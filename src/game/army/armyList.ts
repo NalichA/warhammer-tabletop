@@ -114,6 +114,15 @@ export const COMPOSITION: Record<string, { leader?: string; pattern: string[] }>
   firePrism: { pattern: ['firePrism'] },
   exocrine: { pattern: ['exocrine'] },
   tyrannofex: { pattern: ['tyrannofex'] },
+  shieldCaptain: { pattern: ['shieldCaptain'] },
+  bladeChampion: { pattern: ['bladeChampion'] },
+  sentinelGuard: { pattern: ['sentinelGuard'] },
+  custodianGuard: { pattern: ['custodianGuard'] },
+  custodianWardens: { pattern: ['custodianWarden'] },
+  allarus: { pattern: ['allarus'] },
+  venatari: { pattern: ['venatari'] },
+  contemptorAchillus: { pattern: ['contemptorAchillus'] },
+  contemptorGalatus: { pattern: ['contemptorGalatus'] },
 }
 
 /** Model profile ids of a unit of `size` models, with the chosen wargear if any. */
@@ -257,6 +266,15 @@ export const PRESETS: Record<PlayerId, Record<PointsLimit, ListEntry[]>> = {
     1500: [...u('techDominus', 1), ...u('techManipulus', 1), ...u('rangers', 10, 2), ...u('vanguard', 10, 2), ...u('breachers', 3), ...u('destroyers', 3, 2), ...u('sicarians', 5), ...u('kastelans', 2), ...u('onager', 1, 2), ...u('ironstriders', 1), ...u('sulphurhounds', 3)],
     2000: [...u('techDominus', 1), ...u('techManipulus', 1), ...u('rangers', 10, 3), ...u('vanguard', 10, 2), ...u('breachers', 3, 2), ...u('destroyers', 3, 2), ...u('sicarians', 5, 2), ...u('kastelans', 2), ...u('onager', 1, 2), ...u('ironstriders', 2), ...u('electroPriests', 5), ...u('sulphurhounds', 6)],
     2500: [...u('techDominus', 1), ...u('techManipulus', 1, 2), ...u('rangers', 10, 4), ...u('vanguard', 10, 3), ...u('breachers', 3, 2), ...u('destroyers', 3, 3), ...u('sicarians', 5), ...u('kastelans', 2, 2), ...u('onager', 1, 2), ...u('ironstriders', 2), ...u('electroPriests', 10), ...u('sulphurhounds', 6)],
+  },
+  // Adeptus Custodes: 1500 is exactly the Combat Patrol box of 2026 (Shield-Captain, 2×3 Sentinel Guard, 3 Venatari,
+  // Contemptor-Achillus), about 1170 points; the other limits grow around it
+  adeptus_custodes: {
+    500: [...u('shieldCaptain', 1), ...u('sentinelGuard', 3)],
+    1000: [...u('shieldCaptain', 1), ...u('sentinelGuard', 3, 2), ...u('contemptorAchillus', 1)],
+    1500: [...u('shieldCaptain', 1), ...u('sentinelGuard', 3, 2), ...u('venatari', 3), ...u('contemptorAchillus', 1)],
+    2000: [...u('shieldCaptain', 1), ...u('bladeChampion', 1), ...u('sentinelGuard', 3, 2), ...u('custodianGuard', 3), ...u('venatari', 3), ...u('custodianWardens', 3), ...u('contemptorAchillus', 1)],
+    2500: [...u('shieldCaptain', 1), ...u('bladeChampion', 1), ...u('sentinelGuard', 3, 2), ...u('custodianGuard', 3), ...u('venatari', 3), ...u('custodianWardens', 3), ...u('allarus', 3), ...u('contemptorAchillus', 1), ...u('contemptorGalatus', 1)],
   },
 }
 

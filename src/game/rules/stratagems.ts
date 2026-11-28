@@ -29,6 +29,9 @@ export interface StratagemInfo {
   window?: ReactionWindow
   /** a lasting effect on the unit: until the end of the phase or of the turn (read by the engine's attack/move rules) */
   buff?: 'phase' | 'turn'
+  /** not a Stratagem but used through the same panel, free and outside the Stratagem limits: a Martial Ka'tah stance
+   * (spends the unit's readiness) or a once-per-battle ability */
+  free?: 'katah' | 'ability'
 }
 
 export interface Requirement {
@@ -56,7 +59,7 @@ export function stratagemAvailability(faction: PlayerId, datasheetIds: string[],
   return Object.values(STRATAGEMS)
     .filter((info) => !info.faction || info.faction === faction)
     .map((info) => {
-      if (info.faction && noDetachment) return { info, available: false, why: tr('army without a detachment: only shared Stratagems') }
+      if (info.faction && noDetachment && !info.free) return { info, available: false, why: tr('army without a detachment: only shared Stratagems') }
       const ok = !info.requires || keywords.some((k) => matchesKeywords(k, info.requires!))
       return ok ? { info, available: true } : { info, available: false, why: tr('no unit: {label} needed', { label: info.requires!.label }) }
     })
@@ -129,6 +132,7 @@ export const DETACHMENT: Record<PlayerId, string> = {
   necrons: 'Awakened Dynasty',
   aeldari: 'Warhost',
   adeptus_mechanicus: 'Rad-Zone Corps',
+  adeptus_custodes: 'Guardians of the Throne',
 }
 
 export const FACTION_STRATAGEMS: StratagemInfo[] = [
@@ -203,6 +207,50 @@ export const FACTION_STRATAGEMS: StratagemInfo[] = [
 ]
 for (const x of FACTION_STRATAGEMS) STRATAGEMS[x.id] = x
 
+/** Adeptus Custodes: Guardians of the Throne Stratagems, the Martial Ka'tah stances and the Venatari's mine. */
+export const CUSTODES_STRATAGEMS: StratagemInfo[] = [
+  {
+    id: 'primeTarget', faction: 'adeptus_custodes', name: tr('Prime Target'), nameEn: 'Prime Target', cost: 1, phases: ['shooting'], buff: 'phase',
+    text: tr('A unit that has not shot yet: its ranged attacks re-roll one failed hit roll and one failed wound roll.'),
+    when: tr('Before a volley of a few strong shots (a melta spear, a dreadspear): one missed shot is a big loss.'),
+    requires: { any: [['ADEPTUS CUSTODES']], label: tr('Adeptus Custodes unit') },
+  },
+  {
+    id: 'unlimitedEndurance', faction: 'adeptus_custodes', name: tr('Unlimited Endurance'), nameEn: 'Unlimited Endurance', cost: 1, phases: ['movement'], buff: 'turn',
+    text: tr('A unit that has just advanced: until the end of the turn its ranged weapons have Assault, and it can still charge.'),
+    when: tr('When an Advance brings the unit within charge range: it advances and still charges this turn.'),
+    requires: { any: [['ADEPTUS CUSTODES']], label: tr('Adeptus Custodes unit') },
+  },
+  {
+    id: 'superhumanFocus', faction: 'adeptus_custodes', name: tr('Superhuman Focus'), nameEn: 'Superhuman Focus', cost: 1, phases: ['command', 'movement', 'shooting', 'charge', 'fight'],
+    text: tr('A unit that has used its ka’tah becomes readied again (once per battle round per unit).'),
+    when: tr('When the unit needs a second ka’tah this round: Salvus in the shooting and Rendax or Kaptaris in the fight.'),
+    requires: { any: [['ADEPTUS CUSTODES']], label: tr('Adeptus Custodes unit') },
+  },
+  {
+    id: 'salvus', faction: 'adeptus_custodes', free: 'katah', name: tr('Salvus'), nameEn: 'Salvus', cost: 0, phases: ['shooting'], buff: 'phase',
+    text: tr('Ka’tah: when the unit shoots, penalties to its BS, hit rolls and wound rolls are ignored (cover, “damaged”, −1 to hit).'),
+    when: tr('When the target is in cover or a penalty to hit applies: the shots hit as if nothing was in the way.'),
+  },
+  {
+    id: 'dacatarai', faction: 'adeptus_custodes', free: 'katah', name: tr('Dacatarai'), nameEn: 'Dacatarai', cost: 0, phases: ['fight'], turn: 'either', buff: 'phase',
+    text: tr('Ka’tah: in this Fight phase the unit’s melee attacks re-roll hit rolls of 1 against non-MONSTER/VEHICLE targets.'),
+    when: tr('Before fighting infantry: every 1 to hit is rolled again.'),
+  },
+  {
+    id: 'rendax', faction: 'adeptus_custodes', free: 'katah', name: tr('Rendax'), nameEn: 'Rendax', cost: 0, phases: ['fight'], turn: 'either', buff: 'phase',
+    text: tr('Ka’tah: in this Fight phase the unit’s melee attacks have Lethal Hits against MONSTER/VEHICLE targets.'),
+    when: tr('Before fighting a vehicle or monster with high Toughness: every 6 to hit wounds automatically.'),
+  },
+  {
+    id: 'cascadeMine', faction: 'adeptus_custodes', free: 'ability', name: tr('Neutronium Cascade Mine'), nameEn: 'Neutronium Cascade Mine', cost: 0, phases: ['command', 'movement', 'shooting', 'charge', 'fight'],
+    text: tr('Once per battle: an enemy unit within 3″ — on a D6 of 2+ it suffers D3 mortal wounds (2D3 against a vehicle or monster).'),
+    when: tr('When the Venatari stand next to a vehicle or monster: on average 4 mortal wounds that ignore saves.'),
+    requires: { any: [['VENATARI']], label: tr('Venatari') },
+  },
+]
+for (const x of CUSTODES_STRATAGEMS) STRATAGEMS[x.id] = x
+
 /** Stratagems of the same detachments that are not playable yet: they are used in the opponent's turn or need rules the
  * game does not have. Listed on the army screen so the player knows what the full detachment has. */
 export interface LaterStratagem { faction: PlayerId; name: string; nameEn: string; cost: number; why: string }
@@ -221,6 +269,8 @@ export const LATER_STRATAGEMS: LaterStratagem[] = [
   { faction: 'aeldari', name: tr('Shoot and Scoot'), nameEn: 'Fire and Fade', cost: 1, why: tr('needs movement after shooting') },
   { faction: 'aeldari', name: tr('Webway Tunnel'), nameEn: 'Webway Tunnel', cost: 1, why: tr('in the opponent’s turn, needs reserves') },
   { faction: 'adeptus_mechanicus', name: tr('Pre-set Purge'), nameEn: 'Pre-Calibrated Purge Solution', cost: 1, why: tr('will appear later') },
+  { faction: 'adeptus_custodes', name: tr('Shield of Honour'), nameEn: 'Shield of Honour', cost: 1, why: tr('needs the choice of targets of each enemy model') },
+  { faction: 'adeptus_custodes', name: tr('Swift as the Eagle'), nameEn: 'Swift as the Eagle', cost: 1, why: tr('needs movement in the opponent’s turn') },
 ]
 
 // ---------------------------------------------------------------- reactions (core, 11th edition)
@@ -303,6 +353,19 @@ export const FACTION_REACTIONS: StratagemInfo[] = [
     when: tr('When a unit of warriors has lost several models: on average two models return to the line.'),
   },
 ]
+FACTION_REACTIONS.push(
+  {
+    id: 'inAuramiteClad', faction: 'adeptus_custodes', name: tr('In Auramite Clad'), nameEn: 'In Auramite Clad', cost: 1, phases: ['shooting', 'fight'], turn: 'either', window: 'onTargeted', buff: 'phase',
+    text: tr('When an enemy unit has picked your Adeptus Custodes unit (not Custodian Wardens) as a target: the AP of its attacks against you is 1 worse until it finishes attacking.'),
+    when: tr('Against AP −2…−3 weapons: the Custodians’ 2+ armour saves on 4+ or 5+ instead of falling back on the invulnerable save.'),
+    requires: { any: [['ADEPTUS CUSTODES']], label: tr('Adeptus Custodes unit') },
+  },
+  {
+    id: 'kaptaris', faction: 'adeptus_custodes', free: 'katah', name: tr('Kaptaris'), nameEn: 'Kaptaris', cost: 0, phases: ['fight'], turn: 'either', window: 'onTargeted', buff: 'phase',
+    text: tr('Ka’tah: in this Fight phase melee attacks against the unit get −1 to the hit roll.'),
+    when: tr('When a strong enemy is about to strike the unit in melee and its readiness is not needed for Rendax or Dacatarai.'),
+  },
+)
 for (const x of FACTION_REACTIONS) STRATAGEMS[x.id] = x
 
 /** The other languages show their translated name with the official English one beside it; English shows only the official name. */

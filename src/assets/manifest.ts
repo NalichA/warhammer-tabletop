@@ -22,6 +22,7 @@ export const FACTION_STYLE: Record<PlayerId, { primary: string; secondary: strin
   necrons: { primary: '#3a4a52', secondary: '#dfe9ef', accent: '#47e08a' },
   aeldari: { primary: '#5a3f9c', secondary: '#ddd0f7', accent: '#f0c75e' },
   adeptus_mechanicus: { primary: '#8a1f1f', secondary: '#f1d9a6', accent: '#e0a63a' },
+  adeptus_custodes: { primary: '#9a7420', secondary: '#fff1c1', accent: '#a31f2b' },
 }
 
 export const TOKENS: Record<string, TokenStyle> = {
@@ -152,6 +153,15 @@ export const TOKENS: Record<string, TokenStyle> = {
   firePrism: { fill: '#6a52b0', stroke: '#f0c75e', text: '#ffffff', label: tr('FP') },
   exocrine: { fill: '#8c2f4a', stroke: '#ff7a8a', text: '#ffffff', label: tr('Ex') },
   tyrannofex: { fill: '#8c2f4a', stroke: '#ff7a8a', text: '#ffffff', label: tr('TF') },
+  shieldCaptain: { fill: '#9a7420', stroke: '#a31f2b', text: '#ffffff', label: tr('SC') },
+  bladeChampion: { fill: '#9a7420', stroke: '#a31f2b', text: '#ffffff', label: tr('BC') },
+  sentinelGuard: { fill: '#9a7420', stroke: '#fde68a', text: '#ffffff', label: tr('SG') },
+  custodianGuard: { fill: '#9a7420', stroke: '#fde68a', text: '#ffffff', label: tr('CG') },
+  custodianWarden: { fill: '#9a7420', stroke: '#fde68a', text: '#ffffff', label: tr('CW|warden') },
+  allarus: { fill: '#7a5c18', stroke: '#fde68a', text: '#ffffff', label: tr('AC') },
+  venatari: { fill: '#9a7420', stroke: '#fde68a', text: '#ffffff', label: tr('Ven') },
+  contemptorAchillus: { fill: '#7a5c18', stroke: '#a31f2b', text: '#ffffff', label: tr('CA') },
+  contemptorGalatus: { fill: '#7a5c18', stroke: '#a31f2b', text: '#ffffff', label: tr('Gal') },
 }
 
 // wargear variants without their own token use the token of the profile they are built from

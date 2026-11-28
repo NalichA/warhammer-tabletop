@@ -18,7 +18,8 @@ import { disembark, disembarkProblem, embark, embarkedOf, embarkProblem, emergen
 import { aiArrivalTarget, arrivalProblem, arrivalSpot, arrive, expireReserves, reservesOf } from './rules/reserves'
 import { applySecondary, secondaryCommandStart, secondaryProblem, secondaryTurnEnd } from './rules/secondaries'
 import { actionProblem, MISSION_ACTION, missionBattleEnd, missionCommandEnd, missionTurnEnd, missionTurnStart, PRIMARY } from './rules/missions'
-import { applyMortalWounds, resolveGroup, type AttackContext, type AttackGroup, type RerollHook, type RerollKind } from './combat/attack'
+import { apWorse, custodesCommandStart, custodesMelee, custodesShooting, markSwords, spendReadiness } from './rules/custodes'
+import { AEGIS_FNP, applyMortalWounds, resolveGroup, type AttackContext, type AttackGroup, type RerollHook, type RerollKind } from './combat/attack'
 import { moveProblem, planMove } from './rules/movement'
 import { DEADLY_DEMISE_RANGE, EMANATUS_RANGE } from './rules/zones'
 import { hasCover, nearestVisibleDistance, seesAny, unitCanSee } from './rules/visibility'
@@ -84,7 +85,7 @@ export function meleeWeaponsOf(m: ModelState): Weapon[] {
 }
 
 /** The unit's army can still "charge/shoot" in the situation (Bounding Leap, Adaptable Predators, Waaagh!). */
-const canChargeAfterAdvance = (s: GameState, u: UnitState) => riled(s, u) || hasAbility(u, 'boundingLeap') || doctrineOf(s, u) === 'assault'
+const canChargeAfterAdvance = (s: GameState, u: UnitState) => riled(s, u) || hasAbility(u, 'boundingLeap') || doctrineOf(s, u) === 'assault' || hasBuff(u, 'unlimitedEndurance')
 const canActAfterFallBack = (s: GameState, u: UnitState) => hasAbility(u, 'adaptablePredators') || hasAbility(u, 'adaptiveStrategy') || hasBuff(u, 'feignedRetreat') || doctrineOf(s, u) === 'tactical'
 
 /** Space Marines Combat Doctrines: the doctrine active for this unit (Marines only). */
@@ -140,6 +141,8 @@ function defenceMods(s: GameState, p: WeaponProfile, target: UnitState) {
   const duty = hasAbility(target, 'dutyEternal') && p.s > t
   const shield = !duty && hasAbility(target, 'waveSerpentShield') && p.range !== 'melee' && p.s > t
   const guard = !duty && hasAbility(target, 'guardianProtocols') && p.s > t && nobleLeads(s, target)
+  // Praesidium Shield (Sentinel Guard), Unyielding Ancient (Contemptors): −1 to wound when Strength beats Toughness
+  const custodesShield = !duty && !guard && p.s > t && (hasAbility(target, 'praesidiumShield') || hasAbility(target, 'unyieldingAncient'))
   // Rapid Regeneration: Feel No Pain 6+, or 5+ within Synapse Range, for the rest of the phase
   const regen = hasBuff(target, 'rapidRegeneration') ? (inSynapseRange(s, target) ? 5 : 6) : undefined
   const fnps = [feelNoPainOf(s, target), regen].filter((x): x is number => x !== undefined)
@@ -148,22 +151,24 @@ function defenceMods(s: GameState, p: WeaponProfile, target: UnitState) {
   const fnpByModel = blessingFnpByModel(target)
   // Baleful Halo: −1 to wound rolls; a roll is never modified by more than −1
   const halo = hasBuff(target, 'balefulHalo')
-  const woundNotes = [duty ? tr('Duty Eternal: Strength beats Toughness') : shield ? tr('Wave Serpent Shield: Strength beats Toughness') : guard ? tr('Guardian Protocols: Strength beats Toughness') : '', halo ? tr('Sinister Halo') : ''].filter(Boolean)
+  const woundNotes = [duty ? tr('Duty Eternal: Strength beats Toughness') : shield ? tr('Wave Serpent Shield: Strength beats Toughness') : guard ? tr('Guardian Protocols: Strength beats Toughness') : custodesShield ? (hasAbility(target, 'praesidiumShield') ? tr('Praesidium Shield: Strength beats Toughness') : tr('Unyielding Ancient: Strength beats Toughness')) : '', halo ? tr('Sinister Halo') : ''].filter(Boolean)
   // Mobile Fortress (Battlewagon): ranged attacks that target it have −1 Damage
   const fortress = hasAbility(target, 'mobileFortress') && p.range !== 'melee'
   return {
-    woundMod: duty || shield || guard || halo ? -1 : 0,
+    woundMod: duty || shield || guard || custodesShield || halo ? -1 : 0,
     woundModNote: woundNotes.length ? woundNotes.join(', ') : undefined,
     damageMod: hasAbility(target, 'dreadArd') || fortress ? -1 : 0,
     ...implacable(target),
     ...(fnp ? { fnp } : {}),
     ...(fnpByModel ? { fnpByModel } : {}),
+    ...(hasAbility(target, 'aegisOfEmperor') ? { fnpMortal: AEGIS_FNP } : {}),
   }
 }
 
 /** Implacable Resilience (Overlord): −1 Damage for each attack allocated to that model, also inside the unit it leads. */
 function implacable(target: UnitState): { damageModByModel?: Record<string, number> } {
-  const ms = alive(target).filter((m) => modelHasAbility(target, m, 'implacableResilience'))
+  // Praesidium Shield of the Shield-Captain: the same −1 Damage for attacks allocated to him
+  const ms = alive(target).filter((m) => modelHasAbility(target, m, 'implacableResilience') || modelHasAbility(target, m, 'captainShield'))
   return ms.length ? { damageModByModel: Object.fromEntries(ms.map((m) => [m.id, -1])) } : {}
 }
 
@@ -210,7 +215,7 @@ export const isDamaged = (u: UnitState) => {
 
 /** Every ranged weapon of the unit counts as Assault, so it may still shoot after an Advance. */
 export function assaultAll(s: GameState, unit: UnitState): boolean {
-  return riled(s, unit) || inOnslaught(s, unit) || imperativeOf(s, unit) === 'conqueror' || hasBuff(unit, 'suddenStorm') || doctrineOf(s, unit) === 'devastator'
+  return riled(s, unit) || inOnslaught(s, unit) || imperativeOf(s, unit) === 'conqueror' || hasBuff(unit, 'suddenStorm') || doctrineOf(s, unit) === 'devastator' || hasBuff(unit, 'unlimitedEndurance')
 }
 
 function attackerBonuses(s: GameState, unit: UnitState) {
@@ -338,7 +343,9 @@ export function shootPlan(
       // Blitzing Firepower (within 12″) and Conquering Tyrant (within half range) depend on this model's distance
       const blitz = hasBuff(unit, 'blitzingFirepower') && withinRange(d, 12)
       const tyrant = hasBuff(unit, 'conqueringTyrant') && withinRange(d, range / 2)
-      const key = `${w.id}:${idx}${bladestorm ? ':bs' : ''}${blitz ? ':bf' : ''}${tyrant ? ':ct' : ''}`
+      // Melta X: +X Damage against a target within half range
+      const melta = p.keywords.melta && withinRange(d, range / 2) ? p.keywords.melta : 0
+      const key = `${w.id}:${idx}${bladestorm ? ':bs' : ''}${blitz ? ':bf' : ''}${tyrant ? ':ct' : ''}${melta ? ':m' : ''}`
       let g = byKey.get(key)
       if (!g) {
         g = { weaponName: w.name, profile: obliteration(s, unit, w, p), models: 0, attacks: 0, randomAttacks: 0, notes: bladestorm ? ['Bladestorm: Sustained Hits 1'] : [], sustainedHits: bladestorm ? Math.max(1, p.keywords.sustainedHits ?? 0) : undefined, ctx: { hitMod: 0, hitModNotes: [], skillWorsen: 0, lethalHits: false } }
@@ -347,6 +354,7 @@ export function shootPlan(
           else { g.sustainedHits = 1; g.notes.push('Blitzing Firepower: Sustained Hits 1') }
         }
         if (tyrant) g.notes.push(isLed(unit) ? TYRANT_ALL : TYRANT_ONES)
+        if (melta) { g.profile = { ...g.profile, d: g.profile.d + melta }; g.notes.push(tr('Melta +{melta} damage', { melta })) }
         byKey.set(key, g)
       }
       g.models++
@@ -412,7 +420,8 @@ export function shootPlan(
     const tyrantReroll: AttackContext['rerollHits'] = g.notes.includes(TYRANT_ALL) ? 'all' : g.notes.includes(TYRANT_ONES) ? 'ones' : undefined
     if (tyrantReroll && rerollHits !== 'all') rerollHits = tyrantReroll
     if (bonus.betterAp) { g.profile = { ...g.profile, ap: g.profile.ap - 1 }; g.notes.push('Conqueror: AP +1') }
-    if (hasBuff(target, 'armourOfContempt') && g.profile.ap < 0) { g.profile = { ...g.profile, ap: g.profile.ap + 1 }; g.notes.push(tr('Armour of Contempt: AP worse by 1')) }
+    const apNote = apWorse(target)
+    if (apNote && g.profile.ap < 0) { g.profile = { ...g.profile, ap: g.profile.ap + 1 }; g.notes.push(apNote) }
     if (bonus.galvanic) g.notes.push('Galvanic Field: Lethal Hits')
     const protector = bonus.imp === 'protector'
     g.ctx = {
@@ -431,6 +440,7 @@ export function shootPlan(
       ...defenceMods(s, g.profile, target),
     }
     if (onslaught && !g.notes.includes('Onslaught')) g.notes.push('Onslaught: Assault + Lethal Hits')
+    custodesShooting(s, unit, target, g)
     plan.groups.push(g)
   }
   if (opts.snap)
@@ -512,7 +522,8 @@ export function meleeSetup(s: GameState, unit: UnitState, target: UnitState, p0:
     if (stuckIn) notes.push(tr('Get Stuck In: Sustained Hits 1'))
   }
   notes.push(...det.notes)
-  if (hasBuff(target, 'armourOfContempt') && p.ap < 0) { p = { ...p, ap: p.ap + 1 }; notes.push(tr('Armour of Contempt: AP worse by 1')) }
+  const apNote = apWorse(target)
+  if (apNote && p.ap < 0) { p = { ...p, ap: p.ap + 1 }; notes.push(apNote) }
   // Data-spike: the unit's melee skill is worsened by 1 until the end of the Fight phase
   if (unit.spiked) { skillWorsen++; notes.push(tr('Data-spike: WS 1 worse')) }
   if (bonus.rerollHits) notes.push(bonus.rerollHits === 'all' ? tr('Breaching Command: re-roll hits') : tr('Breaching Command: re-roll 1s'))
@@ -534,7 +545,7 @@ export function meleeSetup(s: GameState, unit: UnitState, target: UnitState, p0:
     ...eradication(s, unit, target, notes),
     ...defenceMods(s, p, target),
   }
-  return { profile: p, ctx, notes }
+  return custodesMelee(s, unit, target, p, ctx, notes, m)
 }
 
 /** `models`: who swings (default: the unit's living models; the fallen of A Worthy Death and its cousins otherwise). */
@@ -713,7 +724,7 @@ export function validate(s: GameState, cmd: Command): Validation {
     }
     case 'rerollAdvance':
       if (unit.advanceRoll === null || unit.move !== 'none') return fail(tr('There is no Advance roll to re-roll.'))
-      if (!hasAbility(unit, 'waaagh') && !leadingAbility(unit, 'superlativeStrategist')) return fail(tr('Only Waaagh! and Superlative Strategist allow re-rolling an Advance.'))
+      if (!hasAbility(unit, 'waaagh') && !leadingAbility(unit, 'superlativeStrategist') && !hasAbility(unit, 'swiftOnslaught')) return fail(tr('Only Waaagh!, Superlative Strategist and Swift Onslaught allow re-rolling an Advance.'))
       if (unit.advanceRerolled) return fail(tr('A die cannot be re-rolled more than once.'))
       return OK
     case 'startAction': {
@@ -1015,6 +1026,7 @@ function commandPhase(s: GameState, r: Roller) {
   if (s.players[s.activePlayer].doctrine) s.players[s.activePlayer].doctrine = null
   if (s.activePlayer === 'adeptus_mechanicus' && s.round >= 2 && s.round <= 5 && detachmentOn(s, s.activePlayer)) radFallout(s, r)
   for (const p of sidesOf(s)) s.players[p].cp++
+  custodesCommandStart(s)
   if (s.players[s.activePlayer].guide !== undefined) s.players[s.activePlayer].guide = null
   if (s.players[s.activePlayer].imperative !== undefined) s.players[s.activePlayer].imperative = null
   addLog(s, tr('Both players get 1 Command Point (CP).'), 'beginner')
@@ -1226,7 +1238,7 @@ function radBombardment(s: GameState, r: Roller) {
     addLog(s, cover
       ? hit ? tr('{name}: takes cover — the unit is Battle-shocked, {mw} mortal wounds.', { name: u.name, mw }) : tr('{name}: takes cover — the unit is Battle-shocked, the shelling missed.', { name: u.name })
       : hit ? tr('{name}: stands firm, {mw} mortal wounds.', { name: u.name, mw }) : tr('{name}: stands firm, the shelling missed.', { name: u.name }), 'standard')
-    if (mw) applyMortalWounds(s, u, mw, tr('rad-bombardment'))
+    if (mw) applyMortalWounds(s, u, mw, tr('rad-bombardment'), r)
     if (isDestroyed(u)) addLog(s, tr('Unit “{name}” is destroyed!', { name: u.name }), 'minimal')
   }
   checkWinner(s)
@@ -1242,7 +1254,7 @@ function radFallout(s: GameState, r: Roller) {
     pushDice(s, tr('Fallout: {name}', { name: u.name }), [{ label: 'D6', target: '3+', dice: [{ value: v, success: v >= 3 }], note: tr('3+ — a mortal wound and a Battle-shock test') }],
       v >= 3 ? tr('{name}: a mortal wound and a Battle-shock test.', { name: u.name }) : tr('{name}: no effect.', { name: u.name }))
     if (v < 3) continue
-    applyMortalWounds(s, u, 1, tr('fallout'))
+    applyMortalWounds(s, u, 1, tr('fallout'), r)
     if (isDestroyed(u)) { addLog(s, tr('Unit “{name}” is destroyed!', { name: u.name }), 'minimal'); continue }
     const t = leadershipRoll(s, u, r)
     if (!t.pass) u.battleShocked = true
@@ -1273,7 +1285,7 @@ function selfDestruction(s: GameState, r: Roller) {
     pushDice(s, tr('Self-destruction: {name}', { name: u.name }), [{ label: 'D6', target: '2+', dice: [{ value: raw, success: v >= 2 }], note: tr('{value}2–5: D3 mortal wounds, 6+: 3', { value: hasKeyword(target, 'VEHICLE') ? tr('+1 against vehicles; ') : '' }) }],
       mw ? tr('{name} → {name2}: {mw} mortal wounds.', { name: u.name, name2: target.name, mw }) : tr('{name}: the self-destruction did no harm.', { name: u.name }))
     addLog(s, tr('{name}: a model self-destructs next to “{name2}” — {mw} mortal wounds.', { name: u.name, name2: target.name, mw }), 'standard')
-    if (mw) applyMortalWounds(s, target, mw, tr('scarab self-destruction'))
+    if (mw) applyMortalWounds(s, target, mw, tr('scarab self-destruction'), r)
   }
   deadlyDemise(s, before, r)
   checkWinner(s)
@@ -1296,7 +1308,7 @@ function fightStartMechanicus(s: GameState, r: Roller) {
     pushDice(s, tr('Data-spike: {name} → {name2}', { name: u.name, name2: target.name }), [{ label: 'D6', target: '4+', dice: [{ value: v, success: hit }], note: hit ? tr('Success: D6 = {mw} mortal wounds; the WS of the target’s melee weapons is 1 worse until the end of the phase.', { mw }) : tr('Failure: nothing happens.') }],
       hit ? tr('{name}: Data-spike — “{name2}” takes {mw} mortal wounds and loses accuracy.', { name: u.name, name2: target.name, mw }) : tr('{name}: the Data-spike did not work.', { name: u.name }))
     addLog(s, tr('{name}: Data-spike against “{name2}” — {value}.', { name: u.name, name2: target.name, value: hit ? tr('{mw} mortal wounds, WS −1', { mw }) : tr('did not work') }), 'standard')
-    if (mw) applyMortalWounds(s, target, mw, 'Data-spike')
+    if (mw) applyMortalWounds(s, target, mw, 'Data-spike', r)
   }
   for (const u of s.units) {
     if (isDestroyed(u) || !hasAbility(u, 'voicesInTheCode')) continue
@@ -1337,7 +1349,7 @@ function deadlyDemise(s: GameState, before: Set<string>, r: Roller) {
       const n = typeof x === 'string' ? rollDie(r, x) : x
       const victims = s.units.filter((o) => !isDestroyed(o) && alive(o).some((om) => withinRange(modelDistance(m, om), DEADLY_DEMISE_RANGE)))
       pushDice(s, `Deadly Demise: ${u.name}`, [{ label: 'D6', target: '6', dice: [{ value: v, success: true }], note: tr('Explosion: {n} mortal wounds to each unit within 6″.', { n }) }], tr('{name} explodes: {value}.', { name: u.name, value: victims.map((o) => o.name).join(', ') || tr('nobody nearby') }))
-      for (const o of victims) applyMortalWounds(s, o, n, tr('explosion of {name} (Deadly Demise)', { name: u.name }))
+      for (const o of victims) applyMortalWounds(s, o, n, tr('explosion of {name} (Deadly Demise)', { name: u.name }), r)
     }
   }
 }
@@ -1350,7 +1362,7 @@ function hazard(s: GameState, u: UnitState, n: number, r: Roller, why: string) {
   const failed = dice.filter((v) => v <= failOn).length
   pushDice(s, tr('Hazard: {name}', { name: u.name }), [{ label: 'Hazard', target: `${failOn + 1}+`, dice: dice.map((v) => ({ value: v, success: v > failOn })), note: tr('{why}: {value} = 1 mortal wound', { why, value: failOn === 1 ? '1 (Rites of Thermal Appeasement +1)' : '1–2' }) }],
     failed ? tr('{failed} failed — mortal wounds.', { failed }) : tr('All Hazard rolls passed.'))
-  if (failed) applyMortalWounds(s, u, failed, why)
+  if (failed) applyMortalWounds(s, u, failed, why, r)
 }
 
 // ---------------------------------------------------------------- apply
@@ -1485,7 +1497,7 @@ export function apply(state: GameState, cmd: Command, r: Roller): GameState {
       const n = Math.min(6, dice.filter((v) => v >= 4).length)
       pushDice(s, tr('Grenade flyover: {name} → {name2}', { name: u.name, name2: t.name }), [{ label: tr('D6 per model'), target: '4+', dice: dice.map((v) => ({ value: v, success: v >= 4 })), note: tr('Each 4+ is 1 mortal wound (max 6): {n}.', { n }) }],
         n ? tr('{name} bombards “{name2}” with grenades: {n} mortal wounds.', { name: u.name, name2: t.name, n }) : tr('The grenades of “{name}” did no harm to “{name2}”.', { name: u.name, name2: t.name }))
-      if (n) applyMortalWounds(s, t, n, tr('grenade flyover of “{name}”', { name: u.name }))
+      if (n) applyMortalWounds(s, t, n, tr('grenade flyover of “{name}”', { name: u.name }), r)
       if (isDestroyed(t)) addLog(s, tr('Unit “{name}” is destroyed!', { name: t.name }), 'minimal')
       checkWinner(s)
       break
@@ -1498,7 +1510,7 @@ export function apply(state: GameState, cmd: Command, r: Roller): GameState {
       const n = dice.filter((v) => v >= 4).length
       pushDice(s, tr('Wraith Form: {name} → {name2}', { name: u.name, name2: t.name }), [{ label: tr('D6 per model'), target: '4+', dice: dice.map((v) => ({ value: v, success: v >= 4 })), note: tr('Each 4+ is 1 mortal wound: {n}.', { n }) }],
         n ? tr('{name} passes through “{name2}”: {n} mortal wounds.', { name: u.name, name2: t.name, n }) : tr('{name} passes through “{name2}” without harm.', { name: u.name, name2: t.name }))
-      if (n) applyMortalWounds(s, t, n, tr('Wraith Form of “{name}”', { name: u.name }))
+      if (n) applyMortalWounds(s, t, n, tr('Wraith Form of “{name}”', { name: u.name }), r)
       if (isDestroyed(t)) addLog(s, tr('Unit “{name}” is destroyed!', { name: t.name }), 'minimal')
       checkWinner(s)
       break
@@ -1515,7 +1527,7 @@ export function apply(state: GameState, cmd: Command, r: Roller): GameState {
       }
       const n = rollDie(r, 'D3')
       pushDice(s, tr('Bomb squig: {name}', { name: u.name }), [{ label: 'D6', target: '3+', dice: [{ value: v, success: true }], note: tr('Explosion: {n} mortal wounds.', { n }) }], tr('The bomb squig explodes next to “{name}”.', { name: t.name }))
-      applyMortalWounds(s, t, n, tr('bomb squig “{name}”', { name: u.name }))
+      applyMortalWounds(s, t, n, tr('bomb squig “{name}”', { name: u.name }), r)
       break
     }
     case 'guide': {
@@ -1533,7 +1545,7 @@ export function apply(state: GameState, cmd: Command, r: Roller): GameState {
       const v2 = r.d6()
       u.advanceRoll = v2
       if (cmd.type === 'rerollAdvance') u.advanceRerolled = true
-      pushDice(s, tr('Advance: {name}', { name: u.name }), [{ label: 'D6', target: '—', dice: [{ value: v2, success: true, rerolledFrom: prev ?? undefined }], note: prev ? tr('Re-roll ({value}): was {prev}', { value: hasAbility(u, 'waaagh') ? 'Waaagh!' : 'Superlative Strategist', prev }) : undefined }],
+      pushDice(s, tr('Advance: {name}', { name: u.name }), [{ label: 'D6', target: '—', dice: [{ value: v2, success: true, rerolledFrom: prev ?? undefined }], note: prev ? tr('Re-roll ({value}): was {prev}', { value: hasAbility(u, 'waaagh') ? 'Waaagh!' : hasAbility(u, 'swiftOnslaught') ? 'Swift Onslaught' : 'Superlative Strategist', prev }) : undefined }],
         tr('{name}: Advance of M + {v2}". After an Advance the unit cannot charge and shoots only with Assault weapons.', { name: u.name, v2 }))
       addLog(s, tr('{name} advances: D6 roll = {v2}.', { name: u.name, v2 }), 'minimal')
       break
@@ -1584,9 +1596,17 @@ export function apply(state: GameState, cmd: Command, r: Roller): GameState {
     case 'declareCharge': {
       const u = findUnit(s, cmd.unitId)!
       u.chargeDeclared = true
-      const dice = rollMany(r, 2)
-      const roll = Math.max(0, dice[0] + dice[1] - (u.disrupted ? DISRUPTION : 0))
-      const targets = chargeTargetsFor(s, u, roll)
+      let dice = rollMany(r, 2)
+      let roll = Math.max(0, dice[0] + dice[1] - (u.disrupted ? DISRUPTION : 0))
+      let targets = chargeTargetsFor(s, u, roll)
+      // Swift Onslaught (Blade Champion): a failed charge roll is re-rolled
+      if (!targets.length && hasAbility(u, 'swiftOnslaught')) {
+        const prev = dice
+        dice = rollMany(r, 2)
+        roll = Math.max(0, dice[0] + dice[1] - (u.disrupted ? DISRUPTION : 0))
+        targets = chargeTargetsFor(s, u, roll)
+        addLog(s, tr('{name}: Swift Onslaught — the failed charge roll ({value}") is re-rolled: {roll}".', { name: u.name, value: prev[0] + prev[1], roll }), 'standard')
+      }
       pushDice(s, tr('Charge roll: {name}', { name: u.name }), [{ label: '2D6', target: '—', dice: dice.map((x) => ({ value: x, success: targets.length > 0 })), note: tr('Maximum charge distance {roll}"{value}', { roll, value: u.disrupted ? ` (−${DISRUPTION}: Disruption Bombardment)` : '' }) }],
         targets.length ? tr('A roll of {roll}": available targets — {list}.', { roll, list: targets.map((x) => x.name).join(', ') }) : tr('A roll of {roll}" is not enough, the charge failed.', { roll }))
       s.lastCharge = { unitId: u.id, dice }
@@ -1786,6 +1806,7 @@ export function startGame(s0: GameState, r: Roller): GameState {
   removeEmptyDedicated(s)
   pushDice(s, tr('Roll for the first turn'), [{ label: `${FACTION_NAME[west]} / ${FACTION_NAME[east]}`, target: '—', dice: rolls.map((v) => ({ value: v, success: true })) }], tr('{item} goes first.', { item: FACTION_NAME[s.firstPlayer] }))
   addLog(s, tr('===== Round 1 ===== {item} goes first.', { item: FACTION_NAME[s.firstPlayer] }), 'minimal')
+  markSwords(s)
   if (s.mission) addLog(s, tr('Primary mission (both sides): {name} ({nameEn}).', { name: PRIMARY[s.mission.primary].name, nameEn: PRIMARY[s.mission.primary].nameEn }), 'minimal')
   // the start of the first battle round: the detachment rules that act then
   if (sidesOf(s).includes('tyranids') && detachmentOn(s, 'tyranids')) s.players.tyranids.hyperAdaptation = null
@@ -1950,7 +1971,7 @@ function resolveShooting(s: GameState, u: UnitState, t: UnitState, opts: { profi
   if (repulsed && !isDestroyed(u)) {
     pushDice(s, tr('Repulsor Grid: {name} → {name2}', { name: t.name, name2: u.name }), [{ label: tr('Saves of “6”'), target: '6', dice: Array.from({ length: repulsed }, () => ({ value: 6, success: true })), note: tr('Natural “6”s on saves: {repulsed} — that many mortal wounds go to the shooter.', { repulsed }) }],
       tr('{name} takes {repulsed} mortal wounds from the Repulsor Grid of “{name2}”.', { name: u.name, repulsed, name2: t.name }))
-    applyMortalWounds(s, u, repulsed, `Repulsor Grid ${quote(t.name)}`)
+    applyMortalWounds(s, u, repulsed, `Repulsor Grid ${quote(t.name)}`, r)
   }
   deadlyDemise(s, before, r)
   if (isDestroyed(t)) addLog(s, tr('Unit “{name}” is destroyed!', { name: t.name }), 'minimal')
@@ -1963,7 +1984,9 @@ function stratagemProblem(s: GameState, unit: UnitState, cmd: Extract<Command, {
   const info = STRATAGEMS[cmd.id]
   if (!info) return fail(tr('Unknown Stratagem.'))
   const me = unit.owner
-  if (info.faction === me && !detachmentOn(s, me)) return fail(tr('“{name}” is a detachment Stratagem, but the army is built without a detachment: only the shared Stratagems are available.', { name: info.name }))
+  const free = info.free
+  if (free === 'katah' && !unit.readied) return fail(tr('“{name}” is a ka’tah: only a readied unit can use it (readied at the start of your Command phase, once).', { name: info.name }))
+  if (!free && info.faction === me && !detachmentOn(s, me)) return fail(tr('“{name}” is a detachment Stratagem, but the army is built without a detachment: only the shared Stratagems are available.', { name: info.name }))
   const turn = info.turn ?? 'own'
   if (turn === 'own' && s.activePlayer !== me) return fail(tr('“{name}” can only be used on your own turn.', { name: info.name }))
   if (turn === 'opponent' && (s.reaction?.player !== me || s.reaction.window !== info.window))
@@ -1971,11 +1994,11 @@ function stratagemProblem(s: GameState, unit: UnitState, cmd: Extract<Command, {
   if (info.window && (s.reaction?.window !== info.window || s.reaction.player !== me)) return fail(tr('“{name}” is offered at the right moment (a window before the action), it cannot be used now.', { name: info.name }))
   if (!info.phases.includes(s.phase)) return fail(tr('“{name}” is used in the phase: {list}.', { name: info.name, list: info.phases.map((p) => PHASE_NAME[p]).join(tr(' or ')) }))
   if (s.players[me].cp < info.cost) return fail(tr('Not enough Command Points: {cost} CP needed, you have {cp}.', { cost: info.cost, cp: s.players[me].cp }))
-  if (usedThisPhase(s, me, cmd.id)) return fail(tr('“{name}” has already been used in this phase (each Stratagem once per phase).', { name: info.name }))
+  if (!free && usedThisPhase(s, me, cmd.id)) return fail(tr('“{name}” has already been used in this phase (each Stratagem once per phase).', { name: info.name }))
   if (info.faction && info.faction !== me) return fail(tr('“{name}” is a Stratagem of another army.', { name: info.name }))
   if (!meetsRequirement(unit, info)) return fail(tr('“{name}”: {label} needed.', { name: info.name, label: info.requires!.label }))
-  if (targetedThisPhase(s, unit)) return fail(tr('A Stratagem has already been used on this unit in this phase (one Stratagem per unit per phase).'))
-  if (cmd.id !== 'insaneBravery' && unit.battleShocked) return fail(tr('The unit is Battle-shocked: Stratagems cannot be used on it.'))
+  if (!free && targetedThisPhase(s, unit)) return fail(tr('A Stratagem has already been used on this unit in this phase (one Stratagem per unit per phase).'))
+  if (!free && cmd.id !== 'insaneBravery' && unit.battleShocked) return fail(tr('The unit is Battle-shocked: Stratagems cannot be used on it.'))
   const target = cmd.targetId ? findUnit(s, cmd.targetId) : undefined
   switch (cmd.id) {
     case 'commandReroll': {
@@ -2061,6 +2084,31 @@ function stratagemProblem(s: GameState, unit: UnitState, cmd: Extract<Command, {
       if (Math.min(...alive(unit).map((m) => dist(m.pos, o.pos))) > EXTINCTION_RANGE + EPS) return fail(tr('The target is farther than {EXTINCTION_RANGE}″ from the Tech-Priest.', { EXTINCTION_RANGE }))
       return OK
     }
+    case 'salvus':
+    case 'primeTarget':
+      return unit.shot ? fail(tr('The unit has already shot in this phase.')) : OK
+    case 'dacatarai':
+    case 'rendax':
+      if (hasBuff(unit, cmd.id)) return fail(tr('The unit already uses this ka’tah.'))
+      return enemiesOf(s, unit).some((e) => validate(s, { type: 'fight', unitId: unit.id, targetId: e.id }).ok) ? OK : fail(tr('The unit cannot fight right now.'))
+    case 'kaptaris':
+    case 'inAuramiteClad':
+      if (s.reaction?.unitId !== unit.id) return fail(tr('Only for a unit that the enemy has just chosen as a target.'))
+      if (cmd.id === 'inAuramiteClad' && hasKeyword(unit, 'CUSTODIAN WARDENS')) return fail(tr('Not for Custodian Wardens.'))
+      return OK
+    case 'superhumanFocus':
+      if (!hasAbility(unit, 'martialKatah')) return fail(tr('Only for an Adeptus Custodes unit with Martial Ka’tah.'))
+      if (unit.readied) return fail(tr('The unit is already readied.'))
+      if (unit.focusRound === s.round) return fail(tr('“{name}” has already readied this unit in this battle round.', { name: info.name }))
+      return OK
+    case 'unlimitedEndurance':
+      return unit.move === 'advance' ? OK : fail(tr('Only for a unit that advanced in this phase.'))
+    case 'cascadeMine':
+      if (!hasAbility(unit, 'cascadeMine')) return fail(tr('Only Venatari carry the neutronium mine.'))
+      if (unit.mineUsed) return fail(tr('The mine has already been used (once per battle).'))
+      if (!target || target.owner === me || isDestroyed(target)) return fail(tr('Choose an enemy unit.'))
+      if (unitDistance(unit, target) > CASCADE_RANGE + EPS) return fail(tr('The mine reaches an enemy within {CASCADE_RANGE}″.', { CASCADE_RANGE }))
+      return OK
     case 'crushingImpact': {
       if (!unit.charged) return fail(tr('Used after this unit has finished a charge.'))
       if (!target || target.owner === me || isDestroyed(target)) return fail(tr('Choose an enemy unit.'))
@@ -2068,6 +2116,33 @@ function stratagemProblem(s: GameState, unit: UnitState, cmd: Extract<Command, {
       return OK
     }
   }
+}
+
+/** Neutronium Cascade Mine: an enemy unit within this distance */
+const CASCADE_RANGE = 3
+
+/** A ka'tah (free, spends the readiness) or the Cascade Mine (once per battle): no CP, no Stratagem limits. */
+function applyFree(s: GameState, u: UnitState, cmd: Extract<Command, { type: 'stratagem' }>, r: Roller) {
+  const info = STRATAGEMS[cmd.id]
+  if (info.free === 'katah') {
+    addLog(s, showOfficialName ? tr('{name}: ka’tah “{katah}” ({nameEn}) — {text}', { name: u.name, katah: info.name, nameEn: info.nameEn, text: info.text }) : tr('{name}: ka’tah “{katah}” — {text}', { name: u.name, katah: info.name, text: info.text }), 'minimal')
+    ;(info.buff === 'turn' ? (u.turnBuffs ??= []) : (u.phaseBuffs ??= [])).push(cmd.id)
+    spendReadiness(s, u)
+    return
+  }
+  // Neutronium Cascade Mine: D6, on 2+ D3 mortal wounds (2D3 against VEHICLE or MONSTER)
+  const t = findUnit(s, cmd.targetId!)!
+  u.mineUsed = true
+  const v = r.d6()
+  const big = hasKeyword(t, 'VEHICLE', 'MONSTER')
+  const dmg = v >= 2 ? (big ? rollDie(r, 'D3') + rollDie(r, 'D3') : rollDie(r, 'D3')) : 0
+  pushDice(s, tr('Neutronium Cascade Mine: {name} → {name2}', { name: u.name, name2: t.name }), [{ label: 'D6', target: '2+', dice: [{ value: v, success: v >= 2 }], note: v >= 2 ? tr('{dmg} mortal wounds{value}', { dmg, value: big ? tr(' (2D3 against a vehicle or monster)') : '' }) : tr('the mine fizzles') }],
+    v >= 2 ? tr('{name2} takes {dmg} mortal wounds from the mine.', { name2: t.name, dmg }) : tr('The mine did nothing.'))
+  addLog(s, tr('{name}: Neutronium Cascade Mine against “{name2}”.', { name: u.name, name2: t.name }), 'minimal')
+  if (dmg) applyMortalWounds(s, t, dmg, tr('neutronium mine of “{name}”', { name: u.name }), r)
+  if (isDestroyed(t)) addLog(s, tr('Unit “{name}” is destroyed!', { name: t.name }), 'minimal')
+  updateObjectiveControl(s)
+  checkWinner(s)
 }
 
 /** Every reaction the reacting player could use now (one command per unit and target). */
@@ -2120,6 +2195,7 @@ function applyStratagem(s: GameState, cmd: Extract<Command, { type: 'stratagem' 
   const u = findUnit(s, cmd.unitId)!
   const me = u.owner
   const info = STRATAGEMS[cmd.id]
+  if (info.free) return applyFree(s, u, cmd, r)
   s.players[me].cp -= info.cost
   ;(s.players[me].stratagemsThisPhase ??= []).push(cmd.id)
   ;(s.players[me].stratagemUnitsThisPhase ??= []).push(u.id)
@@ -2151,6 +2227,11 @@ function applyStratagem(s: GameState, cmd: Extract<Command, { type: 'stratagem' 
       } else addLog(s, tr('{name}: Heroic Intervention failed — rolled {roll}", the enemy is at {fmt}".', { name: u.name, roll, fmt: fmt(d) }), 'minimal')
       break
     }
+    case 'superhumanFocus':
+      u.readied = true
+      u.focusRound = s.round
+      addLog(s, tr('{name}: the unit is readied again.', { name: u.name }), 'minimal')
+      break
     case 'aggressorImperative': {
       u.advanceRoll = 6
       u.advanceRerolled = true
@@ -2166,7 +2247,7 @@ function applyStratagem(s: GameState, cmd: Extract<Command, { type: 'stratagem' 
         pushDice(s, tr('Order of Eradication: {name}', { name: e.name }), [{ label: 'D6', target: '4+', dice: [{ value: v, success: v >= 4 }], note: tr('4+ — a mortal wound and a Battle-shock test') }],
           v >= 4 ? tr('{name}: a mortal wound and a Battle-shock test.', { name: e.name }) : tr('{name}: no consequences.', { name: e.name }))
         if (v < 4) continue
-        applyMortalWounds(s, e, 1, tr('order of eradication of “{name}”', { name: u.name }))
+        applyMortalWounds(s, e, 1, tr('order of eradication of “{name}”', { name: u.name }), r)
         if (isDestroyed(e)) { addLog(s, tr('Unit “{name}” is destroyed!', { name: e.name }), 'minimal'); continue }
         const { dice, total, ld, pass, label } = leadershipRoll(s, e, r)
         if (!pass) e.battleShocked = true
@@ -2218,7 +2299,7 @@ function applyStratagem(s: GameState, cmd: Extract<Command, { type: 'stratagem' 
       const n = dice.filter((v) => v >= 4).length
       pushDice(s, tr('Explosives: {name} → {name2}', { name: u.name, name2: t!.name }), [{ label: `${EXPLOSIVES_DICE}D6`, target: '4+', dice: dice.map((v) => ({ value: v, success: v >= 4 })), note: tr('Each 4+ is 1 mortal wound: {n}.', { n }) }],
         n ? tr('{name} throws explosives at “{name2}”: {n} mortal wounds.', { name: u.name, name2: t!.name, n }) : tr('The explosives of “{name}” did no harm to “{name2}”.', { name: u.name, name2: t!.name }))
-      if (n) applyMortalWounds(s, t!, n, tr('explosives of “{name}”', { name: u.name }))
+      if (n) applyMortalWounds(s, t!, n, tr('explosives of “{name}”', { name: u.name }), r)
       if (isDestroyed(t!)) addLog(s, tr('Unit “{name}” is destroyed!', { name: t!.name }), 'minimal')
       checkWinner(s)
       break
@@ -2231,8 +2312,8 @@ function applyStratagem(s: GameState, cmd: Extract<Command, { type: 'stratagem' 
       const self = Math.min(CRUSHING_MAX, dice.filter((v) => v === 1).length)
       pushDice(s, tr('Crushing Blow: {name} → {name2}', { name: u.name, name2: t!.name }), [{ label: tr('{T}D6 (Toughness)', { T }), target: '5+', dice: dice.map((v) => ({ value: v, success: v >= 5 })), note: tr('5+ — a wound to the enemy: {hit}; 1 — a wound to yourself: {self} (max {CRUSHING_MAX} each).', { hit, self, CRUSHING_MAX }) }],
         tr('{name} slams into “{name2}”: {hit} mortal wounds to the enemy{value}.', { name: u.name, name2: t!.name, hit, value: self ? tr(', {self} to itself', { self }) : '' }))
-      if (hit) applyMortalWounds(s, t!, hit, tr('crushing blow of “{name}”', { name: u.name }))
-      if (self) applyMortalWounds(s, u, self, tr('recoil of the crushing blow'))
+      if (hit) applyMortalWounds(s, t!, hit, tr('crushing blow of “{name}”', { name: u.name }), r)
+      if (self) applyMortalWounds(s, u, self, tr('recoil of the crushing blow'), r)
       if (isDestroyed(t!)) addLog(s, tr('Unit “{name}” is destroyed!', { name: t!.name }), 'minimal')
       if (isDestroyed(u)) addLog(s, tr('Unit “{name}” is destroyed!', { name: u.name }), 'minimal')
       checkWinner(s)
@@ -2295,7 +2376,7 @@ function lineBreakers(s: GameState, u: UnitState, targets: UnitState[], support:
   const mw = dice.filter((v) => v + bonus >= LINE_BREAKERS_ROLL).length
   pushDice(s, tr('Line-breakers: {name} → {target}', { name: u.name, target: t.name }), [{ label: bonus ? tr('D6 × {n} (+2: friendly Battleline nearby)', { n }) : tr('D6 × {n}', { n }), target: `${LINE_BREAKERS_ROLL}+`, dice: dice.map((v) => ({ value: v, success: v + bonus >= LINE_BREAKERS_ROLL })) }],
     mw ? tr('{name}: {mw} mortal wounds from the line-breakers.', { name: t.name, mw }) : tr('{name}: line-breakers without wounds.', { name: u.name }))
-  if (mw) applyMortalWounds(s, t, mw, tr('line-breakers'))
+  if (mw) applyMortalWounds(s, t, mw, tr('line-breakers'), r)
 }
 
 /** Every destroyed transport with passengers: they set up around it (rules/transports.ts) and roll hazard per model. */
