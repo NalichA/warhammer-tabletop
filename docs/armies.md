@@ -227,6 +227,68 @@ At bigger limits a whole AI turn takes longer. Measured in Node on 2026-11-13, s
 
 The browser freezes while the AI thinks. Speeding the AI up is separate work.
 
+## Balance at 1000 points: nine armies
+
+Measured on 2026-11-29, before the T’au Empire, Chaos Space Marines and Adeptus Custodes had been tried by a person:
+- the tactical (**“Standard”**) AI plays both sides;
+- both sides use the **1000-point preset** of their army (points-matched; they are 915–1000 points, see each army's document);
+- the board is “Combat Patrol” (44″×30″);
+- **seeds 1–4, both seatings** of each of the 36 pairings: 288 battles, 8 per pairing, 64 per army.
+
+Reproduce with:
+
+```
+BALANCE_SIM=1 BALANCE_POINTS=1000 npx vitest run src/game/__tests__/balance.test.ts --disableConsoleIntercept
+```
+
+One process takes about 3 hours. `BALANCE_SHARD=1/7` … `7/7` split it between processes (about 40 minutes on 7 cores), and `BALANCE_JSON=path` keeps the raw results.
+
+This is observation only: nothing was tuned. One battle (Aeldari against Chaos Space Marines, seed 2) stopped on an illegal AI move. That AI bug is fixed separately ("Ask for Swift as the Wind for any step over Move"), so 287 battles count.
+
+| Army | Wins | Draws | Games | Win rate | Wounds dealt / taken per battle | Damage ratio | Avg VP | Units alive at end |
+|---|---|---|---|---|---|---|---|---|
+| Tyranids | 47 | 1 | 64 | 73% | 84.5 / 98.4 | 0.86 | 26.5 | 2.4 / 7.0 |
+| Adeptus Mechanicus | 46 | 2 | 64 | 72% | 81.9 / 50.3 | 1.63 | 18.7 | 5.4 / 8.0 |
+| Adeptus Custodes | 43 | 1 | 64 | 67% | 90.5 / 34.1 | 2.65 | 13.2 | 1.8 / 3.0 |
+| Space Marines | 40 | 1 | 64 | 63% | 81.6 / 63.4 | 1.29 | 21.3 | 2.7 / 5.0 |
+| Orks | 30 | 1 | 64 | 47% | 72.8 / 107.7 | 0.68 | 25.7 | 2.0 / 8.0 |
+| Necrons | 29 | 1 | 64 | 45% | 67.0 / 72.6 | 0.92 | 17.8 | 2.4 / 7.0 |
+| Chaos Space Marines | 19 | 2 | 63 | 30% | 65.8 / 87.2 | 0.75 | 13.1 | 1.4 / 6.0 |
+| T’au Empire | 19 | 1 | 64 | 30% | 69.0 / 77.8 | 0.89 | 12.7 | 3.2 / 9.0 |
+| Aeldari | 9 | 0 | 63 | 14% | 54.6 / 76.8 | 0.71 | 11.7 | 0.9 / 8.0 |
+
+Wins of the row army against the column army (8 battles each):
+
+| | SM | O | T | N | A | AM | AC | CSM | TE |
+|---|---|---|---|---|---|---|---|---|---|
+| Space Marines | — | 8–0 | 2–6 | 5–2 | 8–0 | 4–4 | 1–7 | 8–0 | 4–4 |
+| Orks | 0–8 | — | 3–4 | 6–2 | 8–0 | 3–5 | 1–7 | 4–4 | 5–3 |
+| Tyranids | 6–2 | 4–3 | — | 8–0 | 8–0 | 3–5 | 5–3 | 6–2 | 7–1 |
+| Necrons | 2–5 | 2–6 | 0–8 | — | 7–1 | 3–5 | 2–6 | 6–2 | 7–1 |
+| Aeldari | 0–8 | 0–8 | 0–8 | 1–7 | — | 0–8 | 0–8 | 1–6 | 7–1 |
+| Adeptus Mechanicus | 4–4 | 5–3 | 5–3 | 5–3 | 8–0 | — | 7–1 | 5–1 | 7–1 |
+| Adeptus Custodes | 7–1 | 7–1 | 3–5 | 6–2 | 8–0 | 1–7 | — | 7–1 | 4–3 |
+| Chaos Space Marines | 0–8 | 4–4 | 2–6 | 2–6 | 6–1 | 1–5 | 1–7 | — | 3–5 |
+| T’au Empire | 4–4 | 3–5 | 1–7 | 1–7 | 1–7 | 1–7 | 3–4 | 5–3 | — |
+
+What the numbers say:
+
+- **Three groups.** Strong: Tyranids, Adeptus Mechanicus, Adeptus Custodes, Space Marines (63–73%). Middle: Orks, Necrons (45–47%). Weak: Chaos Space Marines, T’au Empire (30%) and Aeldari (14%).
+- **Points matching changed the old order.** Against their training rosters the Space Marines won 97% and the Mechanicus 100%. With equal points the Marines drop to 63% and the Tyranids rise to the top.
+- **The Adeptus Custodes are the toughest army:** 34 wounds taken per battle, against 50–108 for the others, and a damage ratio of 2.65. They hold few objectives (13 VP; ten models can't be everywhere), so they win by destroying the enemy. The Mechanicus are their counter (7–1): long guns and many bodies.
+- **The T’au Empire and Chaos lose on objectives more than on damage.**
+  - The T’au deal about as much damage as they take (ratio 0.89) but score 12.7 VP against 18–27 for the strong armies.
+  - The AI plays them as a cautious gunline (low distance weight, retreats from melee), so they rarely contest objectives.
+  - Chaos lose every battle to the Space Marines (0–8) and nearly every one to the Custodes (1–7).
+- **The Aeldari are still the weakest army** (14%), as in the earlier runs; their only good pairing is against the T’au (7–1).
+- **The first turn matters more with these lists.** The side that took the first turn won 175 of 287 battles (61%; 55% in the earlier run). The west seat won 172 (60%).
+- **Sample size.** Eight battles per pairing leave wide error bars: a 5–3 is compatible with a coin flip. The army totals (64 battles each) and the 8–0 / 0–8 pairings are what is meaningful.
+
+Possible levers, deliberately not applied (they change the AI or the rules):
+- T’au and Chaos AI weights that value objectives more;
+- the missing reactions (Fade Back for the Aeldari, Photon Grenades for the T’au);
+- a smaller first-turn advantage.
+
 ## Balance observations
 
 Measured on 2026-11-09: the tactical (**“Standard”**) AI plays both sides, “Combat Patrol”, **seeds 1–4, both seatings** of every pairing = **80 battles** (8 per pairing, 32 per army). Reproduce with
