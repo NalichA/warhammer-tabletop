@@ -18,6 +18,7 @@ import { disembark, disembarkProblem, embark, embarkedOf, embarkProblem, emergen
 import { aiArrivalTarget, arrivalProblem, arrivalSpot, arrive, expireReserves, reservesOf } from './rules/reserves'
 import { applySecondary, secondaryCommandStart, secondaryProblem, secondaryTurnEnd } from './rules/secondaries'
 import { actionProblem, MISSION_ACTION, missionBattleEnd, missionCommandEnd, missionTurnEnd, missionTurnStart, PRIMARY } from './rules/missions'
+import { chaosCommandStart, chaosMelee, chaosShooting, darkAscension, hatredOf, hatredUnit, pacted } from './rules/chaos'
 import { apWorse, custodesCommandStart, custodesMelee, custodesShooting, markSwords, spendReadiness } from './rules/custodes'
 import { AEGIS_FNP, applyMortalWounds, resolveGroup, type AttackContext, type AttackGroup, type RerollHook, type RerollKind } from './combat/attack'
 import { moveProblem, planMove } from './rules/movement'
@@ -85,7 +86,7 @@ export function meleeWeaponsOf(m: ModelState): Weapon[] {
 }
 
 /** The unit's army can still "charge/shoot" in the situation (Bounding Leap, Adaptable Predators, Waaagh!). */
-const canChargeAfterAdvance = (s: GameState, u: UnitState) => riled(s, u) || hasAbility(u, 'boundingLeap') || doctrineOf(s, u) === 'assault' || hasBuff(u, 'unlimitedEndurance')
+const canChargeAfterAdvance = (s: GameState, u: UnitState) => riled(s, u) || hasAbility(u, 'boundingLeap') || doctrineOf(s, u) === 'assault' || hasBuff(u, 'unlimitedEndurance') || hasAbility(u, 'chosenMarauders')
 const canActAfterFallBack = (s: GameState, u: UnitState) => hasAbility(u, 'adaptablePredators') || hasAbility(u, 'adaptiveStrategy') || hasBuff(u, 'feignedRetreat') || doctrineOf(s, u) === 'tactical'
 
 /** Space Marines Combat Doctrines: the doctrine active for this unit (Marines only). */
@@ -215,7 +216,7 @@ export const isDamaged = (u: UnitState) => {
 
 /** Every ranged weapon of the unit counts as Assault, so it may still shoot after an Advance. */
 export function assaultAll(s: GameState, unit: UnitState): boolean {
-  return riled(s, unit) || inOnslaught(s, unit) || imperativeOf(s, unit) === 'conqueror' || hasBuff(unit, 'suddenStorm') || doctrineOf(s, unit) === 'devastator' || hasBuff(unit, 'unlimitedEndurance')
+  return riled(s, unit) || inOnslaught(s, unit) || imperativeOf(s, unit) === 'conqueror' || hasBuff(unit, 'suddenStorm') || doctrineOf(s, unit) === 'devastator' || hasBuff(unit, 'unlimitedEndurance') || hasAbility(unit, 'chosenMarauders') || hasBuff(unit, 'blackCrusade')
 }
 
 function attackerBonuses(s: GameState, unit: UnitState) {
@@ -336,7 +337,7 @@ export function shootPlan(
         continue
       }
       fired = true
-      if (p.keywords.hazardous) plan.hazardousModels++
+      if (p.keywords.hazardous || hasBuff(unit, 'daemonicOrdnance')) plan.hazardousModels++
       if (p.keywords.oneShot) plan.oneShots.push(spentKey(m, w))
       // Bladestorm (Dire Avengers): Sustained Hits 1 against a target within half range; such models form their own group
       const bladestorm = hasAbility(unit, 'bladestorm') && withinRange(d, range / 2)
@@ -412,7 +413,7 @@ export function shootPlan(
       g.notes.push('Alpha Warrior: Sustained Hits 1')
     }
     const exposed = target.drivenFromCover === unit.owner
-    const storm = hasBuff(unit, 'stormOfDevastation')
+    const storm = hasBuff(unit, 'stormOfDevastation') || hasBuff(unit, 'letTheGalaxyBurn')
     const ignores = g.profile.keywords.ignoresCover || omnispex || exposed || storm
     if (plan.cover && ignores) g.notes.push(exposed && !g.profile.keywords.ignoresCover && !omnispex && !storm ? tr('Driven from Cover: no cover') : storm && !g.profile.keywords.ignoresCover && !omnispex ? tr('Devastating Storm: no cover') : tr('ignores cover'))
     const dosage = hasBuff(unit, 'lethalDosage')
@@ -441,6 +442,7 @@ export function shootPlan(
     }
     if (onslaught && !g.notes.includes('Onslaught')) g.notes.push('Onslaught: Assault + Lethal Hits')
     custodesShooting(s, unit, target, g)
+    chaosShooting(s, unit, target, g)
     plan.groups.push(g)
   }
   if (opts.snap)
@@ -545,7 +547,8 @@ export function meleeSetup(s: GameState, unit: UnitState, target: UnitState, p0:
     ...eradication(s, unit, target, notes),
     ...defenceMods(s, p, target),
   }
-  return custodesMelee(s, unit, target, p, ctx, notes, m)
+  const c = custodesMelee(s, unit, target, p, ctx, notes, m)
+  return chaosMelee(s, unit, target, c.profile, c.ctx, c.notes)
 }
 
 /** `models`: who swings (default: the unit's living models; the fallen of A Worthy Death and its cousins otherwise). */
@@ -1027,6 +1030,7 @@ function commandPhase(s: GameState, r: Roller) {
   if (s.activePlayer === 'adeptus_mechanicus' && s.round >= 2 && s.round <= 5 && detachmentOn(s, s.activePlayer)) radFallout(s, r)
   for (const p of sidesOf(s)) s.players[p].cp++
   custodesCommandStart(s)
+  chaosCommandStart(s)
   if (s.players[s.activePlayer].guide !== undefined) s.players[s.activePlayer].guide = null
   if (s.players[s.activePlayer].imperative !== undefined) s.players[s.activePlayer].imperative = null
   addLog(s, tr('Both players get 1 Command Point (CP).'), 'beginner')
@@ -1393,6 +1397,7 @@ export function apply(state: GameState, cmd: Command, r: Roller): GameState {
         autoBlessings(s, r)
         reanimate(s, r)
         holdScoutedObjectives(s, s.activePlayer)
+        holdScoutedObjectives(s, s.activePlayer, 'forTheDarkGods')
         missionCommandEnd(s)
       }
       const i = PHASES.indexOf(s.phase)
@@ -1542,7 +1547,7 @@ export function apply(state: GameState, cmd: Command, r: Roller): GameState {
     case 'rerollAdvance': {
       const u = findUnit(s, cmd.unitId)!
       const prev = u.advanceRoll
-      const v2 = r.d6()
+      const v2 = r.d6() + (leadingAbility(u, 'daemonkin') ? 1 : 0)
       u.advanceRoll = v2
       if (cmd.type === 'rerollAdvance') u.advanceRerolled = true
       pushDice(s, tr('Advance: {name}', { name: u.name }), [{ label: 'D6', target: '—', dice: [{ value: v2, success: true, rerolledFrom: prev ?? undefined }], note: prev ? tr('Re-roll ({value}): was {prev}', { value: hasAbility(u, 'waaagh') ? 'Waaagh!' : hasAbility(u, 'swiftOnslaught') ? 'Swift Onslaught' : 'Superlative Strategist', prev }) : undefined }],
@@ -1597,13 +1602,14 @@ export function apply(state: GameState, cmd: Command, r: Roller): GameState {
       const u = findUnit(s, cmd.unitId)!
       u.chargeDeclared = true
       let dice = rollMany(r, 2)
-      let roll = Math.max(0, dice[0] + dice[1] - (u.disrupted ? DISRUPTION : 0))
+      const daemonkin = leadingAbility(u, 'daemonkin') ? 1 : 0
+      let roll = Math.max(0, dice[0] + dice[1] + daemonkin - (u.disrupted ? DISRUPTION : 0))
       let targets = chargeTargetsFor(s, u, roll)
       // Swift Onslaught (Blade Champion): a failed charge roll is re-rolled
       if (!targets.length && hasAbility(u, 'swiftOnslaught')) {
         const prev = dice
         dice = rollMany(r, 2)
-        roll = Math.max(0, dice[0] + dice[1] - (u.disrupted ? DISRUPTION : 0))
+        roll = Math.max(0, dice[0] + dice[1] + daemonkin - (u.disrupted ? DISRUPTION : 0))
         targets = chargeTargetsFor(s, u, roll)
         addLog(s, tr('{name}: Swift Onslaught — the failed charge roll ({value}") is re-rolled: {roll}".', { name: u.name, value: prev[0] + prev[1], roll }), 'standard')
       }
@@ -1997,7 +2003,7 @@ function stratagemProblem(s: GameState, unit: UnitState, cmd: Extract<Command, {
     return fail(tr('“{name}” is a reaction in the opponent’s turn: it is offered at the right moment of their turn.', { name: info.name }))
   if (info.window && (s.reaction?.window !== info.window || s.reaction.player !== me)) return fail(tr('“{name}” is offered at the right moment (a window before the action), it cannot be used now.', { name: info.name }))
   if (!info.phases.includes(s.phase)) return fail(tr('“{name}” is used in the phase: {list}.', { name: info.name, list: info.phases.map((p) => PHASE_NAME[p]).join(tr(' or ')) }))
-  if (s.players[me].cp < info.cost) return fail(tr('Not enough Command Points: {cost} CP needed, you have {cp}.', { cost: info.cost, cp: s.players[me].cp }))
+  if (s.players[me].cp < costOf(s, unit, info.cost)) return fail(tr('Not enough Command Points: {cost} CP needed, you have {cp}.', { cost: info.cost, cp: s.players[me].cp }))
   if (!free && usedThisPhase(s, me, cmd.id)) return fail(tr('“{name}” has already been used in this phase (each Stratagem once per phase).', { name: info.name }))
   if (info.faction && info.faction !== me) return fail(tr('“{name}” is a Stratagem of another army.', { name: info.name }))
   if (!meetsRequirement(unit, info)) return fail(tr('“{name}”: {label} needed.', { name: info.name, label: info.requires!.label }))
@@ -2100,6 +2106,32 @@ function stratagemProblem(s: GameState, unit: UnitState, cmd: Extract<Command, {
       if (s.reaction?.unitId !== unit.id) return fail(tr('Only for a unit that the enemy has just chosen as a target.'))
       if (cmd.id === 'inAuramiteClad' && hasKeyword(unit, 'CUSTODIAN WARDENS')) return fail(tr('Not for Custodian Wardens.'))
       return OK
+    case 'pactLethal':
+    case 'pactSustained':
+      if (!hasAbility(unit, 'darkPacts')) return fail(tr('The unit has no Dark Pacts.'))
+      if (pacted(unit)) return fail(tr('The unit has already made a Dark Pact in this phase.'))
+      if (s.phase === 'shooting') {
+        if (unit.shot) return fail(tr('The unit has already shot in this phase.'))
+        return enemiesOf(s, unit).some((e) => !shootPlan(s, unit, e).problem) ? OK : fail(tr('The unit has no target to shoot at: a pact is made only when it can shoot.'))
+      }
+      return enemiesOf(s, unit).some((e) => validate(s, { type: 'fight', unitId: unit.id, targetId: e.id }).ok) ? OK : fail(tr('The unit cannot fight right now.'))
+    case 'daemonicOrdnance':
+      if (hasBuff(unit, 'daemonicOrdnance')) return fail(tr('Already used in this phase.'))
+      return unit.shot ? fail(tr('The unit has already shot in this phase.')) : OK
+    case 'letTheGalaxyBurn':
+      return unit.shot ? fail(tr('The unit has already shot in this phase.')) : OK
+    case 'blackCrusade':
+      return OK
+    case 'unholyBloodshed':
+      return fail(tr('Unholy Bloodshed comes with a Dark Pact.'))
+    case 'contemptuousDisregard':
+      if (s.reaction?.unitId !== unit.id) return fail(tr('Only for a unit that the enemy has just chosen as a target.'))
+      return hasKeyword(unit, 'DAMNED') ? fail(tr('Not for the Damned (cultists).')) : OK
+    case 'focusOfHatred':
+      if (detachmentOn(s, me) === false) return fail(tr('Only with the detachment.'))
+      if (hatredUnit(s, me)?.id !== unit.id) return fail(tr('The focus of hatred is picked once for the army.'))
+      if (!target || target.owner === me || isDestroyed(target)) return fail(tr('Choose an enemy unit.'))
+      return hatredOf(s, unit) === target.id ? fail(tr('This unit is already the focus of hatred.')) : OK
     case 'superhumanFocus':
       if (!hasAbility(unit, 'martialKatah')) return fail(tr('Only for an Adeptus Custodes unit with Martial Ka’tah.'))
       if (unit.readied) return fail(tr('The unit is already readied.'))
@@ -2123,7 +2155,29 @@ function stratagemProblem(s: GameState, unit: UnitState, cmd: Extract<Command, {
 }
 
 /** Army Stratagems and abilities aimed at an enemy unit: the panel offers them once per enemy */
-const TARGETED = new Set<StratagemId>(['cascadeMine'])
+const TARGETED = new Set<StratagemId>(['cascadeMine', 'focusOfHatred'])
+
+/** Lord of Chaos: once per battle round, a Stratagem on his unit costs 1 CP less. */
+function costOf(s: GameState, u: UnitState, cost: number) {
+  return cost > 0 && hasAbility(u, 'lordOfChaos') && u.lordRound !== s.round ? cost - 1 : cost
+}
+
+/** Dark Pacts: a Leadership test (a fail = D3 mortal wounds), then Lethal Hits or Sustained Hits 1 until the end of the
+ * phase; both near a Helbrute (Dark Ascension); the Possessed's Unholy Bloodshed once per battle. */
+function darkPact(s: GameState, u: UnitState, id: StratagemId, r: Roller) {
+  const { dice, total, ld, pass, label } = leadershipRoll(s, u, r)
+  const mw = pass ? 0 : rollDie(r, 'D3')
+  pushDice(s, tr('Dark Pact: {name}', { name: u.name }), [{ label, target: `${ld}+`, dice: dice.map((x) => ({ value: x, success: pass })), note: tr('Total {total} vs Ld {ld}+', { total, ld }) }],
+    pass ? tr('{name}: the pact holds.', { name: u.name }) : tr('{name}: the pact bites back — {mw} mortal wounds.', { name: u.name, mw }))
+  if (mw) applyMortalWounds(s, u, mw, tr('Dark Pact'), r)
+  if (isDestroyed(u)) { addLog(s, tr('Unit “{name}” is destroyed!', { name: u.name }), 'minimal'); checkWinner(s); return }
+  const both = darkAscension(s, u)
+  const buffs: StratagemId[] = both ? ['pactLethal', 'pactSustained'] : [id]
+  if (hasAbility(u, 'unholyBloodshed') && !u.bloodshedUsed) { u.bloodshedUsed = true; buffs.push('unholyBloodshed') }
+  ;(u.phaseBuffs ??= []).push(...buffs)
+  addLog(s, tr('{name}: Dark Pact — {value} until the end of the phase.', { name: u.name, value: both ? tr('Lethal Hits and Sustained Hits 1 (Dark Ascension)') : id === 'pactLethal' ? 'Lethal Hits' : 'Sustained Hits 1' })
+    + (buffs.includes('unholyBloodshed') ? tr(' Unholy Bloodshed: Devastating Wounds.') : ''), 'minimal')
+}
 
 /** Neutronium Cascade Mine: an enemy unit within this distance */
 const CASCADE_RANGE = 3
@@ -2131,6 +2185,18 @@ const CASCADE_RANGE = 3
 /** A ka'tah (free, spends the readiness) or the Cascade Mine (once per battle): no CP, no Stratagem limits. */
 function applyFree(s: GameState, u: UnitState, cmd: Extract<Command, { type: 'stratagem' }>, r: Roller) {
   const info = STRATAGEMS[cmd.id]
+  if (info.free === 'pact') return darkPact(s, u, cmd.id, r)
+  if (cmd.id === 'daemonicOrdnance') {
+    ;(u.phaseBuffs ??= []).push(cmd.id)
+    addLog(s, tr('{name}: Daemonic Ordnance — Devastating Wounds and Hazardous until the end of the phase.', { name: u.name }), 'minimal')
+    return
+  }
+  if (cmd.id === 'focusOfHatred') {
+    const t = findUnit(s, cmd.targetId!)!
+    s.players[u.owner].hatredId = t.id
+    addLog(s, tr('Focus of Hatred: “{name}”.', { name: t.name }), 'minimal')
+    return
+  }
   if (info.free === 'katah') {
     addLog(s, showOfficialName ? tr('{name}: ka’tah “{katah}” ({nameEn}) — {text}', { name: u.name, katah: info.name, nameEn: info.nameEn, text: info.text }) : tr('{name}: ka’tah “{katah}” — {text}', { name: u.name, katah: info.name, text: info.text }), 'minimal')
     ;(info.buff === 'turn' ? (u.turnBuffs ??= []) : (u.phaseBuffs ??= [])).push(cmd.id)
@@ -2203,7 +2269,12 @@ function applyStratagem(s: GameState, cmd: Extract<Command, { type: 'stratagem' 
   const me = u.owner
   const info = STRATAGEMS[cmd.id]
   if (info.free) return applyFree(s, u, cmd, r)
-  s.players[me].cp -= info.cost
+  const cost = costOf(s, u, info.cost)
+  if (cost < info.cost) {
+    u.lordRound = s.round
+    addLog(s, tr('{name}: Lord of Chaos — the Stratagem costs 1 CP less.', { name: u.name }), 'standard')
+  }
+  s.players[me].cp -= cost
   ;(s.players[me].stratagemsThisPhase ??= []).push(cmd.id)
   ;(s.players[me].stratagemUnitsThisPhase ??= []).push(u.id)
   addLog(s, (showOfficialName ? tr('{item}: Stratagem “{name}” ({nameEn}) — {name2}, −{cost} CP.', { item: FACTION_NAME[me], name: info.name, nameEn: info.nameEn, name2: u.name, cost: info.cost }) : tr('{item}: Stratagem “{name}” — {name2}, −{cost} CP.', { item: FACTION_NAME[me], name: info.name, name2: u.name, cost: info.cost })), 'minimal')

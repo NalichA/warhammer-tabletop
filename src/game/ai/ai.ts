@@ -56,6 +56,8 @@ export const AI_WEIGHTS: Record<PlayerId, AiWeights> = {
   adeptus_mechanicus: { damageDealt: 1.0, damageTaken: 0.85, objective: 1.1, distance: 0.1, attackOpportunity: 0.5, survival: 1.0, positioning: 0.6 },
   // Adeptus Custodes: few, very tough elite models that win in melee: close in, hold objectives, value every model
   adeptus_custodes: { damageDealt: 1.0, damageTaken: 0.9, objective: 1.2, distance: 0.15, attackOpportunity: 1.2, survival: 1.0, positioning: 0.5 },
+  // Chaos Space Marines: an aggressive marine army that trades blows, cultists hold objectives, daemons hunt
+  chaos_space_marines: { damageDealt: 1.0, damageTaken: 0.75, objective: 1.1, distance: 0.12, attackOpportunity: 1.0, survival: 0.85, positioning: 0.5 },
 }
 
 /** Faction temperament: `aggressive` closes the distance to the enemy (original Orks behaviour), `retreats` falls back from a lost melee. */
@@ -72,9 +74,10 @@ export const AI_STYLE: Record<PlayerId, { aggressive: boolean; retreats: boolean
   aeldari: { aggressive: false, retreats: true },
   adeptus_mechanicus: { aggressive: false, retreats: true },
   adeptus_custodes: { aggressive: true, retreats: false },
+  chaos_space_marines: { aggressive: true, retreats: false },
 }
 /** Melee-first datasheets hunt the enemy even inside a shooting army. */
-const HUNTERS = new Set(['hiveTyrant', 'skorpekhDestroyers', 'scarabSwarms', 'hormagaunts', 'sicarians'])
+const HUNTERS = new Set(['hiveTyrant', 'skorpekhDestroyers', 'scarabSwarms', 'hormagaunts', 'sicarians', 'possessed'])
 /** Expensive Adeptus Mechanicus platforms: the AI protects them (their expected losses weigh more). */
 const VALUABLE = new Set(['breachers', 'destroyers', 'kastelans'])
 const aggressive = (u: UnitState) => HUNTERS.has(u.datasheetId) || AI_STYLE[u.owner].aggressive
@@ -663,6 +666,14 @@ export function decide(s: GameState, level: AiLevel = 'standard'): AiDecision | 
           if (plan.groups.some((g) => g.ctx.hitMod < 0 || g.ctx.skillWorsen > 0 || (g.ctx.woundMod ?? 0) < 0))
             return { cmd: { type: 'stratagem', id: 'salvus', unitId: u.id }, explanation: tr('{fac}: ka’tah “Salvus” — “{name}” ignores the penalties shooting at “{target}”.', { fac, name: u.name, target: best.target }) }
         }
+        // Dark Pact (free, a Leadership risk) and Daemonic Ordnance before a volley worth it
+        if (best && best.cmd.type === 'shoot' && best.dmg >= 1.5) {
+          const t = s.units.find((x) => x.id === (best!.cmd as Extract<Command, { type: 'shoot' }>).targetId)!
+          const pact = pactCommand(s, u, t)
+          if (pact) return { cmd: pact, explanation: tr('{fac}: “{name}” makes a Dark Pact before shooting at “{target}”.', { fac, name: u.name, target: best.target }) }
+          const ord: Command = { type: 'stratagem', id: 'daemonicOrdnance', unitId: u.id }
+          if (isMV(t) && validate(s, ord).ok) return { cmd: ord, explanation: tr('{fac}: “{name}” fires Daemonic Ordnance at “{target}”.', { fac, name: u.name, target: best.target }) }
+        }
         if (best && best.dmg > 0.05)
           return { cmd: best.cmd, explanation: tr('{fac}: unit “{name}” shoots at “{target}” (expected damage ≈ {fmt}).', { fac, name: u.name, target: best.target, fmt: fmt(best.dmg) }) }
       }
@@ -711,6 +722,9 @@ export function decide(s: GameState, level: AiLevel = 'standard'): AiDecision | 
           const worthy = isMV(e) || alive(e).some((m) => profileOf(m).character) || alive(e).reduce((n, m) => n + m.wounds, 0) >= 8
           if (worthy && validate(s, finest).ok)
             return { cmd: finest, explanation: tr('{fac}: “{name}” fights “{name2}” — “Finest Hour” (+3 attacks, Devastating Wounds).', { fac, name: u.name, name2: e.name }) }
+          // Dark Pact (free, a Leadership risk) before a fight worth it
+          const pact = expectedMelee(s, u, e) >= 1.5 ? pactCommand(s, u, e) : null
+          if (pact) return { cmd: pact, explanation: tr('{fac}: “{name}” makes a Dark Pact before fighting “{name2}”.', { fac, name: u.name, name2: e.name }) }
           // Martial Ka'tah (free): Rendax against a vehicle or monster, Dacatarai against the rest
           const katah: Command = { type: 'stratagem', id: isMV(e) ? 'rendax' : 'dacatarai', unitId: u.id }
           if (validate(s, katah).ok)
@@ -728,6 +742,15 @@ export function decide(s: GameState, level: AiLevel = 'standard'): AiDecision | 
       return null
     }
   }
+}
+
+/** Dark Pact for a unit that can take the risk (at least 4 wounds left, or a vehicle): Lethal Hits against tough targets,
+ * Sustained Hits 1 against the rest. */
+function pactCommand(s: GameState, u: UnitState, t: UnitState): Command | null {
+  const left = alive(u).reduce((a, m) => a + m.wounds, 0)
+  if (left < 4) return null
+  const cmd: Command = { type: 'stratagem', id: isMV(t) || toughness(t) >= 7 ? 'pactLethal' : 'pactSustained', unitId: u.id }
+  return validate(s, cmd).ok ? cmd : null
 }
 
 const expectedMelee = (s: GameState, u: UnitState, t: UnitState) => meleePlan(s, u, t).reduce((a, g) => a + expectedGroupDamage(g, t), 0)

@@ -10,6 +10,7 @@ Each army plays the generic detachment of its 11th edition faction page on Wahap
 | Necrons | Awakened Dynasty | Command Protocols: +1 to hit while a NECRONS CHARACTER leads the unit | `detachmentAttack`, shooting and melee |
 | Aeldari | Warhost | Martial Grace: +1 Battle Focus token every round, +1″ to Swift as the Wind | 3 tokens, Swift as the Wind +3″ |
 | Adeptus Mechanicus | Rad-Zone Corps | Rad-bombardment | the Bombardment and the Fallout (below) |
+| Chaos Space Marines | Veterans of the Long War | Focus of Hatred: re-roll hits against one chosen enemy unit | the game picks the toughest, the player can change it ([chaos.md](chaos.md)) |
 | Adeptus Custodes | Guardians of the Throne | Martial Mastery: melee attacks get Sustained Hits 1 or Lethal Hits | the game picks the better one ([custodes.md](custodes.md)) |
 
 ## Space Marines: Combat Doctrines and Codex Discipline

@@ -23,6 +23,7 @@ export const FACTION_STYLE: Record<PlayerId, { primary: string; secondary: strin
   aeldari: { primary: '#5a3f9c', secondary: '#ddd0f7', accent: '#f0c75e' },
   adeptus_mechanicus: { primary: '#8a1f1f', secondary: '#f1d9a6', accent: '#e0a63a' },
   adeptus_custodes: { primary: '#9a7420', secondary: '#fff1c1', accent: '#a31f2b' },
+  chaos_space_marines: { primary: '#3b1f2b', secondary: '#f2c9a8', accent: '#c9a227' },
 }
 
 export const TOKENS: Record<string, TokenStyle> = {
@@ -162,6 +163,24 @@ export const TOKENS: Record<string, TokenStyle> = {
   venatari: { fill: '#9a7420', stroke: '#fde68a', text: '#ffffff', label: tr('Ven') },
   contemptorAchillus: { fill: '#7a5c18', stroke: '#a31f2b', text: '#ffffff', label: tr('CA') },
   contemptorGalatus: { fill: '#7a5c18', stroke: '#a31f2b', text: '#ffffff', label: tr('Gal') },
+  chaosLord: { fill: '#3b1f2b', stroke: '#c9a227', text: '#ffffff', label: tr('CL|chaos') },
+  darkApostle: { fill: '#3b1f2b', stroke: '#c9a227', text: '#ffffff', label: tr('DA|chaos') },
+  darkDisciple: { fill: '#3b1f2b', stroke: '#ff6b5a', text: '#ffffff', label: tr('Dd') },
+  masterOfPossession: { fill: '#3b1f2b', stroke: '#c9a227', text: '#ffffff', label: tr('MP') },
+  aspiringChampion: { fill: '#3b1f2b', stroke: '#c9a227', text: '#ffffff', label: tr('AC|chaos') },
+  legionary: { fill: '#3b1f2b', stroke: '#ff6b5a', text: '#ffffff', label: tr('Lg') },
+  legionaryHeavyBolter: { fill: '#3b1f2b', stroke: '#ff6b5a', text: '#ffffff', label: tr('HB|chaos') },
+  legionaryMelta: { fill: '#3b1f2b', stroke: '#ff6b5a', text: '#ffffff', label: tr('Mg') },
+  chosen: { fill: '#3b1f2b', stroke: '#c9a227', text: '#ffffff', label: tr('Ch') },
+  cultist: { fill: '#5a4a3a', stroke: '#ff6b5a', text: '#ffffff', label: tr('Cu|chaos') },
+  possessed: { fill: '#4a1f3b', stroke: '#ff6b5a', text: '#ffffff', label: tr('Ps') },
+  chaosTerminator: { fill: '#3b1f2b', stroke: '#c9a227', text: '#ffffff', label: tr('CT') },
+  havocChampion: { fill: '#3b1f2b', stroke: '#c9a227', text: '#ffffff', label: tr('HC') },
+  havocAutocannon: { fill: '#3b1f2b', stroke: '#ff6b5a', text: '#ffffff', label: tr('HA') },
+  havocLascannon: { fill: '#3b1f2b', stroke: '#ff6b5a', text: '#ffffff', label: tr('HL') },
+  helbrute: { fill: '#4a1f3b', stroke: '#c9a227', text: '#ffffff', label: tr('Hb|chaos') },
+  forgefiend: { fill: '#4a1f3b', stroke: '#c9a227', text: '#ffffff', label: tr('FF') },
+  chaosRhino: { fill: '#3b1f2b', stroke: '#c9a227', text: '#ffffff', label: tr('Rh|chaos') },
 }
 
 // wargear variants without their own token use the token of the profile they are built from

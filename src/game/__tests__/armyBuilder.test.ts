@@ -83,6 +83,7 @@ describe('army list rules', () => {
       aeldari: [480, 980, 1460, 1985, 2445],
       adeptus_mechanicus: [490, 970, 1495, 1985, 2485],
       adeptus_custodes: [445, 915, 1170, 1880, 2370],
+      chaos_space_marines: [450, 965, 1410, 1985, 2470],
     })
   })
 

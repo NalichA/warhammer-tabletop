@@ -50,6 +50,7 @@ const DEFENCE_HOW: Partial<Record<StratagemId, string>> = {
   bulwarkImperative: tr('invulnerable 4+'),
   inAuramiteClad: tr('attacks’ AP 1 worse'),
   kaptaris: tr('−1 to hit'),
+  contemptuousDisregard: tr('attacks’ AP 1 worse'),
 }
 
 export function reactionAdvice(s: GameState): ReactionOption[] {

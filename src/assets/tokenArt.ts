@@ -12,6 +12,7 @@ export const BLUEPRINT_LINE = {
   aeldari: '#c79bff',
   adeptus_mechanicus: '#f0b24a',
   adeptus_custodes: '#fde68a',
+  chaos_space_marines: '#ff6b5a',
 } as const
 const PAPER = '#0a1f3a'
 
@@ -677,10 +678,10 @@ function polearm(x1: number, y1: number, x2: number, y2: number, len = 12, gun =
     + `${gun ? `<rect x="-15" y="2.6" width="11" height="4.5" rx="1.5" ${f(GOLD, 0.35)}/>` : ''}</g>`
 }
 
-/** A straight blade from the hilt (x1, y1) to the point (x2, y2), `w` half-width, with a crossguard and a grip. */
-function sword(x1: number, y1: number, x2: number, y2: number, w = 2.4): string {
+/** A straight blade from the hilt (x1, y1) to the point (x2, y2), `w` half-width, with a crossguard and a grip; `c` tints the blade. */
+function sword(x1: number, y1: number, x2: number, y2: number, w = 2.4, c: string = GOLD): string {
   const l = Math.hypot(x2 - x1, y2 - y1)
-  return `<g transform="translate(${x1} ${y1}) rotate(${deg(x1, y1, x2, y2)})"><path d="M0 -${w} L${l - w * 2} -${w} L${l} 0 L${l - w * 2} ${w} L0 ${w} Z" ${f(GOLD, 0.45)}/>`
+  return `<g transform="translate(${x1} ${y1}) rotate(${deg(x1, y1, x2, y2)})"><path d="M0 -${w} L${l - w * 2} -${w} L${l} 0 L${l - w * 2} ${w} L0 ${w} Z" ${f(c, 0.45)}/>`
     + `<line x1="0" y1="-${w + 3}" x2="0" y2="${w + 3}" stroke-width="2"/><line x1="-5" y1="0" x2="0" y2="0" stroke-width="2.6"/></g>`
 }
 
@@ -752,6 +753,176 @@ const contemptorAchillus = () => contemptor(`<rect x="50" y="18" width="18" heig
 const contemptorGalatus = () => contemptor(`<rect x="50" y="20" width="16" height="12" rx="3" ${f(GOLD, 0.3)}/>${sword(64, 27, 88, 27, 4.5)}<circle cx="60" cy="34.5" r="2.4" ${rd(0.6)}/>
   <rect x="50" y="66" width="14" height="12" rx="3" ${f(GOLD, 0.3)}/>
   <path d="M66 52 Q78 68 66 90 L74 88 Q88 66 74 50 Z" ${f(GOLD, 0.4)}/><path d="M70 55 Q81 68 70 86" fill="none" stroke-dasharray="2 2" opacity="0.7"/>`)
+
+// ---------------------------------------------------------------- Chaos Space Marines
+// Red-orange line work: corrupted power armour with spiked trims, snouted helms with swept horns, ragged capes and barbed blades.
+
+const CHAOS = BLUEPRINT_LINE.chaos_space_marines
+const n1 = (v: number) => +v.toFixed(1)
+
+/** `n` triangular spikes `len` long standing out of a circle (cx, cy, r), spread between angles a0 and a1 (degrees, clockwise from +x). */
+function spikes(cx: number, cy: number, r: number, n: number, len: number, a0 = 0, a1 = 360): string {
+  const step = (a1 - a0) / n
+  const p = (a: number, rr: number) => `${n1(cx + Math.cos((a * Math.PI) / 180) * rr)} ${n1(cy + Math.sin((a * Math.PI) / 180) * rr)}`
+  const d = Array.from({ length: n }, (_, i) => {
+    const a = a0 + step * (i + 0.5)
+    return `M${p(a - step * 0.3, r)} L${p(a, r + len)} L${p(a + step * 0.3, r)} Z`
+  }).join(' ')
+  return `<path d="${d}" ${f(CHAOS, 0.45)}/>`
+}
+
+/** Snouted traitor helm at (x, 50) with an eye slit and a pair of horns `k` long curving out and forward (0 for none). */
+function chaosHelm(x: number, k = 0): string {
+  const horn = (s: number) => `<path d="M${x - 3} ${n1(50 + s * 6)} Q${x - 4} ${n1(50 + s * (7 + 9 * k))} ${n1(x + 5 * k)} ${n1(50 + s * (7 + 10 * k))} `
+    + `Q${x + 1} ${n1(50 + s * (7 + 3 * k))} ${x + 3} ${n1(50 + s * 6.5)} Z" ${f(CHAOS, 0.4)}/>`
+  return `<circle cx="${x}" cy="50" r="7.5" ${f(CHAOS, 0.25)}/><path d="M${x + 3.5} 45.5 L${x + 8.5} 50 L${x + 3.5} 54.5" fill="none" stroke-width="1.8"/>`
+    + `<line x1="${x + 2}" y1="47" x2="${x + 2}" y2="53" stroke-width="1.4"/>${k > 0 ? horn(-1) + horn(1) : ''}`
+}
+
+type TraitorBack = 'none' | 'cape' | 'robe'
+
+/** Traitor marine from above: a ragged cape or a robe behind, a backpack with two exhaust stacks (or, `spiny`, a row of back spikes),
+ * the torso, round pauldrons with `n` spikes on the outer rim and the horned helm; the caller adds the weapons. */
+function traitor(o: { horns?: number; n?: number; back?: TraitorBack; spiny?: boolean } = {}): string {
+  const c = CHAOS
+  const behind = {
+    none: '',
+    cape: `<path d="M40 20 Q18 26 14 38 L19 42 L11 50 L19 58 L14 62 Q18 74 40 80" ${f(c, 0.1)} stroke-dasharray="3 2"/>`,
+    robe: `<path d="M44 20 Q14 22 10 36 L16 42 L8 50 L16 58 L10 64 Q14 78 44 80 L34 50 Z" ${f(c, 0.28)}/><path d="M22 34 Q28 50 22 66" fill="none" opacity="0.45"/>`,
+  }[o.back ?? 'none']
+  const pack = o.spiny
+    ? spikes(47, 50, 14, 4, 7, 145, 215)
+    : `<path d="M26 41 L15 35 M26 59 L15 65" stroke-width="2.6"/><rect x="23" y="37" width="13" height="26" rx="3" ${f(c)}/><circle cx="28" cy="50" r="3" ${f(c, 0.35)}/>`
+  const pauldron = (y: number, a0: number) => `<circle cx="45" cy="${y}" r="11" ${f(c, 0.2)}/><circle cx="45" cy="${y}" r="7" fill="none" stroke-dasharray="2 1.5" opacity="0.7"/>`
+    + spikes(45, y, 11, o.n ?? 3, 5, a0, a0 + 140)
+  return `${behind}${pack}<ellipse cx="47" cy="50" rx="14" ry="19" ${f(c)}/><line x1="40" y1="50" x2="54" y2="50" opacity="0.5"/>`
+    + pauldron(30, 200) + pauldron(70, 20) + chaosHelm(56, o.horns ?? 0)
+}
+
+/** A chain blade from the hilt (x1, y1) to (x2, y2): a thick bar with a dashed tooth line and a guard. */
+function chainBlade(x1: number, y1: number, x2: number, y2: number): string {
+  const l = n1(Math.hypot(x2 - x1, y2 - y1))
+  return `<g transform="translate(${x1} ${y1}) rotate(${deg(x1, y1, x2, y2)})"><line x1="0" y1="0" x2="${l}" y2="0" stroke-width="4"/>`
+    + `<line x1="4" y1="0" x2="${l - 2}" y2="0" stroke-width="1" stroke-dasharray="1.5 1.5" stroke="${PAPER}"/><line x1="0" y1="-3.5" x2="0" y2="3.5" stroke-width="2"/></g>`
+}
+
+/** An accursed blade: the straight sword with barbs hooked back along both edges. */
+function accursed(x1: number, y1: number, x2: number, y2: number, w = 2.6): string {
+  const l = Math.hypot(x2 - x1, y2 - y1)
+  return sword(x1, y1, x2, y2, w, CHAOS) + `<g transform="translate(${x1} ${y1}) rotate(${deg(x1, y1, x2, y2)})">`
+    + `<path d="M${n1(l * 0.35)} -${w} L${n1(l * 0.3)} -${w + 4} L${n1(l * 0.48)} -${w} M${n1(l * 0.58)} ${w} L${n1(l * 0.53)} ${w + 4} L${n1(l * 0.7)} ${w} Z" ${f(CHAOS, 0.45)}/></g>`
+}
+
+/** A haft from (x1, y1) to (x2, y2) ending in a head: `hammer` (a block with a forward spike), `mace` (a spiked ball) or `staff` (a ring between two horns). */
+function haft(x1: number, y1: number, x2: number, y2: number, head: 'hammer' | 'mace' | 'staff'): string {
+  const top = {
+    hammer: `<rect x="-5" y="-9" width="10" height="18" rx="2" ${f(CHAOS, 0.45)}/><path d="M5 -3 L11 0 L5 3 Z" ${f(CHAOS, 0.6)}/><path d="M-5 -6 L-10 -9 M-5 6 L-10 9" stroke-width="1.8"/>`,
+    mace: `<circle r="5" ${f(CHAOS, 0.4)}/>`,
+    staff: `<circle r="4" ${f(CHAOS, 0.4)}/><path d="M0 -4 Q4 -12 11 -10 M0 4 Q4 12 11 10" fill="none" stroke-width="2"/>`,
+  }[head]
+  return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="2.6"/><g transform="translate(${x2} ${y2}) rotate(${deg(x1, y1, x2, y2)})">${top}</g>`
+    + (head === 'mace' ? spikes(x2, y2, 5, 8, 3) : '')
+}
+
+type ChaosGun = 'boltgun' | 'boltPistol' | 'plasmaPistol' | 'heavyBolter' | 'melta' | 'flamer' | 'autocannon' | 'lascannon'
+
+/** Guns held low on the right of the figure, the muzzle facing +x. */
+const chaosGun = (g: ChaosGun): string => ({
+  boltgun: `<rect x="55" y="55" width="32" height="6" rx="1.5" ${f(CHAOS, 0.3)}/><rect x="63" y="51.5" width="9" height="3.5" ${f(CHAOS, 0.3)}/>`
+    + `<path d="M68 61 Q70 67 65 69" fill="none" stroke-width="2.4"/><path d="M87 56 L94 58 L87 60 Z" ${f(CHAOS, 0.5)}/>`,
+  boltPistol: `<rect x="57" y="61" width="14" height="5" rx="1.5" ${f(CHAOS, 0.3)}/>`,
+  plasmaPistol: `<rect x="57" y="61" width="16" height="5.5" rx="2" ${f(CHAOS, 0.3)}/><circle cx="63" cy="63.75" r="2.6" ${f(CHAOS, 0.5)}/><line x1="73" y1="63.75" x2="77" y2="63.75"/>`,
+  heavyBolter: `<path d="M34 62 Q46 72 60 68" fill="none" stroke-dasharray="2 1.5"/><rect x="54" y="53" width="34" height="10" rx="2" ${f(CHAOS, 0.3)}/>`
+    + `<rect x="88" y="55" width="6" height="6" ${f(CHAOS, 0.45)}/><rect x="60" y="63" width="10" height="7" rx="1" ${f(CHAOS, 0.35)}/>`,
+  melta: `<rect x="55" y="54.5" width="22" height="8" rx="3" ${f(CHAOS, 0.3)}/><rect x="77" y="55.5" width="12" height="6" rx="1" ${f(CHAOS, 0.45)}/>`
+    + `<path d="M80 55.5 V61.5 M83 55.5 V61.5 M86 55.5 V61.5" stroke-width="1"/>`,
+  flamer: `<rect x="55" y="55" width="24" height="7" rx="3" ${f(CHAOS, 0.3)}/><path d="M79 54.5 L88 52 L88 65 L79 62.5 Z" ${f(CHAOS, 0.45)}/>`
+    + `<circle cx="62" cy="66" r="3.6" ${f(CHAOS, 0.35)}/><path d="M90 53 Q96 58.5 90 64" fill="none" stroke-dasharray="2 1.5"/>`,
+  autocannon: `<rect x="52" y="53" width="26" height="11" rx="3" ${f(CHAOS, 0.3)}/><path d="M78 55.5 H95 M78 61.5 H95" stroke-width="2.6"/><circle cx="60" cy="68" r="5" ${f(CHAOS, 0.35)}/>`,
+  lascannon: `<path d="M36 60 Q46 70 56 63" fill="none" stroke-dasharray="2 1.5"/><rect x="52" y="54" width="22" height="9" rx="2.5" ${f(CHAOS, 0.3)}/>`
+    + `<rect x="74" y="56" width="20" height="5" rx="1.5" ${f(CHAOS, 0.35)}/><rect x="60" y="50" width="10" height="4" ${f(CHAOS, 0.4)}/><circle cx="95" cy="58.5" r="2.4" ${f(CHAOS, 0.6)}/>`,
+})[g]
+
+const csm = (figure: string) => base(CHAOS, figure, false)
+
+/** Chaos Lord: a ragged cape, big horns and spikier pauldrons, the daemon hammer raised forward and a plasma pistol. */
+const chaosLord = () => csm(traitor({ horns: 1.4, n: 4, back: 'cape' }) + haft(50, 40, 80, 22, 'hammer') + chaosGun('plasmaPistol'))
+
+/** Dark Apostle: a robe over the armour, the crozius mace raised and an open book of rites in the other hand. */
+const darkApostle = () => csm(traitor({ horns: 0.6, back: 'robe' }) + haft(50, 38, 78, 24, 'mace')
+  + `<path d="M56 60 L70 58 L72 70 L58 72 Z" ${f(CHAOS, 0.35)}/><line x1="63" y1="59" x2="65" y2="71" opacity="0.7"/>`)
+
+/** Dark Disciple: a small hooded acolyte in a ragged robe, a lantern on a chain and a short knife. */
+const darkDisciple = () => csm(`<path d="M32 38 L20 42 L27 46 L17 50 L27 54 L20 58 L32 62 Z" ${f(CHAOS, 0.15)} stroke-dasharray="2 2"/>
+  <ellipse cx="44" cy="50" rx="11" ry="14" ${f(CHAOS)}/><path d="M38 40 Q46 50 38 60" fill="none" opacity="0.45"/>
+  <circle cx="56" cy="50" r="7" ${f(CHAOS, 0.3)}/><path d="M58 45 Q63 50 58 55" fill="none" stroke-width="1.6"/>
+  <path d="M50 40 L62 34" fill="none" stroke-width="1.4" stroke-dasharray="1.5 1"/><circle cx="65" cy="33" r="3" ${f(CHAOS, 0.55)}/>
+  <line x1="52" y1="61" x2="70" y2="66" stroke-width="1.8"/>`)
+
+/** Master of Possession: a robed psyker with long horns, tentacles writhing from the back and the staff of possession held across. */
+const masterOfPossession = () => csm(`<path d="M28 40 Q14 34 18 24 Q21 17 13 13 M28 60 Q14 66 18 76 Q21 83 13 87 M24 50 Q14 44 6 50" fill="none" stroke-width="2"/>`
+  + traitor({ horns: 1.2, back: 'robe' }) + haft(40, 74, 80, 30, 'staff') + chaosGun('boltPistol'))
+
+/** Aspiring Champion: tall horns, the chainsword swung forward and a bolt pistol. */
+const aspiringChampion = () => csm(traitor({ horns: 1 }) + chainBlade(54, 34, 86, 24) + chaosGun('boltPistol'))
+
+/** Legionary or Havoc: short horns and the gun it carries (a boltgun with a bayonet, a heavy bolter with an ammo belt, a meltagun,
+ * or, for Havocs, a twin-barrelled autocannon with a drum or a lascannon on a power cable). */
+const legionary = (g: ChaosGun) => csm(traitor({ horns: 0.5 }) + chaosGun(g))
+
+/** Chosen: more spikes, the accursed blade raised and a boltgun. */
+const chosen = () => csm(traitor({ horns: 0.9, n: 5 }) + accursed(54, 36, 86, 22) + chaosGun('boltgun'))
+
+/** Chaos Cultist: a small hooded human in rags, no armour; a crude cleaver and an autopistol with a box magazine. */
+const cultist = () => csm(`<path d="M36 36 L28 32 L31 40 L22 44 L30 48 L22 54 L31 58 L28 66 L36 64 Z" ${f(CHAOS, 0.15)} stroke-dasharray="2 2"/>
+  <ellipse cx="44" cy="50" rx="10" ry="15" ${f(CHAOS)}/><circle cx="45" cy="37" r="4.5" ${f(CHAOS, 0.2)}/><circle cx="45" cy="63" r="4.5" ${f(CHAOS, 0.2)}/>
+  <circle cx="55" cy="50" r="6.5" ${f(CHAOS, 0.3)}/><path d="M57 46 Q61 50 57 54" fill="none" stroke-width="1.6"/>
+  <line x1="49" y1="38" x2="68" y2="32" stroke-width="2"/><path d="M65 27 L77 24 L79 32 L69 34 Z" ${f(CHAOS, 0.35)}/>
+  <rect x="54" y="59" width="15" height="4.5" rx="1.5" ${f(CHAOS, 0.3)}/><rect x="59" y="63.5" width="3" height="5" ${f(CHAOS, 0.4)}/>`)
+
+/** Possessed: a mutated marine with a spiny back, huge horns, a taloned claw above and a tentacle lashing below. */
+const possessed = () => csm(traitor({ horns: 1.8, n: 5, spiny: true })
+  + `<path d="M52 38 L68 28" stroke-width="3.4"/><path d="M68 28 L84 16 M68 28 L88 25 M68 28 L83 36" fill="none" stroke-width="2.2"/>
+  <path d="M54 62 Q66 74 78 66 Q86 60 92 68" fill="none" stroke-width="3"/><path d="M50 66 Q58 80 70 80 Q78 80 82 86" fill="none" stroke-width="1.8"/>`)
+
+/** Chaos Terminator: a boxy torso under huge spiked shoulder plates, a trophy rack behind, the accursed blade and a combi-bolter. */
+const chaosTerminator = () => csm(`<path d="M22 40 L12 34 M22 50 L9 50 M22 60 L12 66" stroke-width="2.4"/><rect x="20" y="36" width="12" height="28" rx="3" ${f(CHAOS, 0.25)}/>
+  <rect x="24" y="30" width="36" height="40" rx="9" ${f(CHAOS)}/><path d="M30 40 H54 M30 60 H54" fill="none" opacity="0.5"/>
+  <rect x="32" y="16" width="22" height="18" rx="6" ${f(CHAOS, 0.22)}/><rect x="32" y="66" width="22" height="18" rx="6" ${f(CHAOS, 0.22)}/>
+  <path d="M35 16 L38 9 L41 16 M42 16 L45 8 L48 16 M35 84 L38 91 L41 84 M42 84 L45 92 L48 84" ${f(CHAOS, 0.45)}/>
+  ${chaosHelm(58, 0.9)}${accursed(56, 36, 88, 24, 2.8)}
+  <rect x="54" y="64" width="24" height="9" rx="2" ${f(CHAOS, 0.3)}/><path d="M78 66 H90 M78 71 H90" stroke-width="2.2"/>`)
+
+/** Havoc Champion: horns, a flamer with its fuel canister and a chainsword. */
+const havocChampion = () => csm(traitor({ horns: 1 }) + chainBlade(54, 34, 84, 24) + chaosGun('flamer'))
+
+/** Helbrute (60 mm base): feet behind, a hunched hull with back spikes, the sarcophagus and a small horned head, a missile pod above
+ * and the multi-melta arm below. */
+const helbrute = () => csm(`<rect x="12" y="30" width="14" height="12" rx="3" ${f(CHAOS, 0.15)}/><rect x="12" y="58" width="14" height="12" rx="3" ${f(CHAOS, 0.15)}/>
+  ${spikes(43, 50, 22, 5, 7, 130, 230)}<path d="M24 30 L36 22 H52 L62 34 V66 L52 78 H36 L24 70 Z" ${f(CHAOS)}/><path d="M32 34 L32 66 M40 30 V70" fill="none" opacity="0.5"/>
+  <path d="M48 40 L58 44 V56 L48 60 Z" ${f(CHAOS, 0.35)}/>${chaosHelm(62, 0.8)}
+  <rect x="40" y="9" width="22" height="15" rx="3" ${f(CHAOS, 0.35)}/>${[44, 51, 58].map((x) => `<circle cx="${x}" cy="13" r="2" fill="none"/><circle cx="${x}" cy="20" r="2" fill="none"/>`).join('')}
+  <rect x="44" y="70" width="18" height="14" rx="4" ${f(CHAOS, 0.3)}/><rect x="60" y="72" width="26" height="10" rx="3" ${f(CHAOS, 0.3)}/><path d="M86 74 H94 M86 80 H94" stroke-width="2.6"/>`)
+
+/** Forgefiend (105 mm): a four-legged daemon engine, a long ribbed body with a spiked spine and exhaust stacks, a horned head with jaws,
+ * and a multi-barrelled Hades autocannon on each shoulder. */
+const forgefiend = () => csm(`<path d="M26 37 L12 18 M26 63 L12 82 M54 37 L46 15 M54 63 L46 85" fill="none" stroke-width="3.6"/>
+  <path d="M12 18 L6 16 M12 18 L10 12 M12 82 L6 84 M12 82 L10 88 M46 15 L41 11 M46 15 L48 9 M46 85 L41 89 M46 85 L48 91" fill="none" stroke-width="1.8"/>
+  <path d="M20 42 L9 37 M20 58 L9 63" stroke-width="2.6"/>
+  <ellipse cx="42" cy="50" rx="28" ry="17" ${f(CHAOS)}/>${[28, 38, 48, 58].map((x) => `<path d="M${x} 36 Q${x + 5} 50 ${x} 64" fill="none" opacity="0.5"/>`).join('')}
+  <path d="M18 50 L22 46 L26 50 L30 46 L34 50 L38 46 L42 50 L46 46 L50 50 L54 46 L58 50" ${f(CHAOS, 0.4)}/>
+  <path d="M68 42 L84 45 L91 50 L84 55 L68 58 Z" ${f(CHAOS, 0.35)}/><path d="M78 47 L90 50 L78 53" fill="none" stroke-width="1.4"/>
+  <path d="M72 43 Q71 36 63 35 M72 57 Q71 64 63 65" fill="none" stroke-width="2.2"/>
+  <rect x="56" y="21" width="20" height="11" rx="3" ${f(CHAOS, 0.3)}/><path d="M76 23 H94 M76 26.5 H94 M76 30 H94" stroke-width="1.6"/><line x1="86" y1="21" x2="86" y2="32"/>
+  <rect x="56" y="68" width="20" height="11" rx="3" ${f(CHAOS, 0.3)}/><path d="M76 70 H94 M76 73.5 H94 M76 77 H94" stroke-width="1.6"/><line x1="86" y1="68" x2="86" y2="79"/>`)
+
+/** Chaos Rhino from above: tracks with spiked guards, the hull with a toothed dozer plate at the front, the roof hatch and a pintle combi-bolter. */
+const chaosRhino = () => csm(`${tracks(CHAOS)}
+  <path d="M24 18 L27 12 L30 18 M44 18 L47 12 L50 18 M64 18 L67 12 L70 18 M24 82 L27 88 L30 82 M44 82 L47 88 L50 82 M64 82 L67 88 L70 82" ${f(CHAOS, 0.45)}/>
+  <path d="M18 30 H74 L86 38 V62 L74 70 H18 Z" ${f(CHAOS)}/>
+  <path d="M86 38 L94 41 L86 44 L94 47 L86 50 L94 53 L86 56 L94 59 L86 62" ${f(CHAOS, 0.4)}/>
+  <rect x="26" y="38" width="30" height="24" rx="3" ${f(CHAOS, 0.3)}/><line x1="41" y1="38" x2="41" y2="62" opacity="0.6"/>
+  <rect x="60" y="44" width="10" height="12" rx="2" ${f(CHAOS, 0.4)}/><line x1="70" y1="47" x2="82" y2="47"/><line x1="70" y1="53" x2="82" y2="53"/>`)
 
 // ---------------------------------------------------------------- vehicles and monsters of data/vehicles.ts
 
@@ -926,6 +1097,24 @@ const SVGS: Record<string, string> = {
   bladeChampion: bladeChampion(),
   contemptorAchillus: contemptorAchillus(),
   contemptorGalatus: contemptorGalatus(),
+  chaosLord: chaosLord(),
+  darkApostle: darkApostle(),
+  darkDisciple: darkDisciple(),
+  masterOfPossession: masterOfPossession(),
+  aspiringChampion: aspiringChampion(),
+  legionary: legionary('boltgun'),
+  legionaryHeavyBolter: legionary('heavyBolter'),
+  legionaryMelta: legionary('melta'),
+  chosen: chosen(),
+  cultist: cultist(),
+  possessed: possessed(),
+  chaosTerminator: chaosTerminator(),
+  havocChampion: havocChampion(),
+  havocAutocannon: legionary('autocannon'),
+  havocLascannon: legionary('lascannon'),
+  helbrute: helbrute(),
+  forgefiend: forgefiend(),
+  chaosRhino: chaosRhino(),
   rhino: rhino(),
   predatorAnnihilator: predator(),
   trukk: trukk(),
