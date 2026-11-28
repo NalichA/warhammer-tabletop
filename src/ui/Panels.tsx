@@ -475,7 +475,7 @@ function StratagemsPanel() {
           {now.map(([id, list]) => (
             <div key={id} className="rounded border border-violet-800/60 p-1">
               <div title={STRATAGEMS[id].text}>
-                <b className="text-violet-100">{STRATAGEMS[id].name}</b> ({STRATAGEMS[id].cost} CP)
+                <b className="text-violet-100">{STRATAGEMS[id].name}</b> ({STRATAGEMS[id].free === 'katah' ? tr('ka’tah, free') : STRATAGEMS[id].free ? tr('once per battle, free') : `${STRATAGEMS[id].cost} CP`})
                 {beginner && <span className="block text-[11px] text-emerald-300">{STRATAGEMS[id].when}</span>}
               </div>
               <div className="mt-1 flex flex-col gap-1">
@@ -496,7 +496,7 @@ function StratagemsPanel() {
             const x = STRATAGEMS[id]
             return (
               <li key={id}>
-                <b className="text-stone-100">{x.name}</b> ({showOfficialName ? `${x.nameEn}, ` : ''}{x.cost} CP, {x.phases.map((p) => PHASE_SHORT[p]).join(' / ')}): {x.text}
+                <b className="text-stone-100">{x.name}</b> ({showOfficialName ? `${x.nameEn}, ` : ''}{x.free === 'katah' ? tr('ka’tah, free') : x.free ? tr('once per battle, free') : `${x.cost} CP`}, {x.phases.map((p) => PHASE_SHORT[p]).join(' / ')}): {x.text}
                 <span className="block text-emerald-300">{tr('When it pays off: {when}', { when: x.when })}</span>
               </li>
             )

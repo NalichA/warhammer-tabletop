@@ -1,6 +1,6 @@
 # Armies: Tyranids, Necrons, Aeldari
 
-> The sixth army, **Adeptus Mechanicus** (added 2026-11-09), has its own document: [mechanicus.md](mechanicus.md). Its balance numbers are in the section [Adeptus Mechanicus balance](#adeptus-mechanicus-balance) at the end of this file. The text below covers the Tyranids, Necrons and Aeldari.
+> The seventh army, **Adeptus Custodes** (added 2026-11-28), has its own document: [custodes.md](custodes.md). The sixth army, **Adeptus Mechanicus** (added 2026-11-09), has its own document: [mechanicus.md](mechanicus.md). Its balance numbers are in the section [Adeptus Mechanicus balance](#adeptus-mechanicus-balance) at the end of this file. The text below covers the Tyranids, Necrons and Aeldari.
 
 Three complete armies play next to the original Space Marines and Orks (and the Adeptus Mechanicus) on the 44″×30″ “Combat Patrol” board. Any two different armies can fight each other (15 pairings with the Mechanicus, either seating). Small 30″×22″ boards keep the two Introductory Set armies only.
 

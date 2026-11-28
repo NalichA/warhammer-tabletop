@@ -91,6 +91,18 @@ export const POINTS: Record<string, PointsBracket[]> = {
   firePrism: [{ models: 1, points: 150 }],
   exocrine: [{ models: 1, points: 135 }],
   tyrannofex: [{ models: 1, points: 170 }],
+  // Adeptus Custodes: Dakkapedia (2026-06-17) predates their 11th-edition codex (October 2026), so these are the
+  // "YOUR 1ST UNIT COSTS" of Wahapedia's 11th-edition datasheets (book 2.8.1, read 2026-11-28). The Shield-Captain
+  // includes his Praesidium Shield (+25).
+  shieldCaptain: [{ models: 1, points: 205 }],
+  bladeChampion: [{ models: 1, points: 175 }],
+  sentinelGuard: [{ models: 3, points: 240 }],
+  custodianGuard: [{ models: 3, points: 240 }],
+  custodianWardens: [{ models: 2, points: 200 }, { models: 3, points: 295 }],
+  allarus: [{ models: 2, points: 180 }, { models: 3, points: 270 }],
+  venatari: [{ models: 3, points: 255 }],
+  contemptorAchillus: [{ models: 1, points: 230 }],
+  contemptorGalatus: [{ models: 1, points: 220 }],
 }
 
 /**
@@ -108,6 +120,15 @@ export const POINTS_LATER: Record<string, { fromCopy: number; brackets: PointsBr
   sicarians: { fromCopy: 3, brackets: [{ models: 5, points: 85 }, { models: 10, points: 165 }] },
   kastelans: { fromCopy: 2, brackets: [{ models: 2, points: 180 }, { models: 4, points: 340 }] },
   ironstriders: { fromCopy: 3, brackets: [{ models: 1, points: 95 }, { models: 2, points: 175 }, { models: 3, points: 265 }] },
+  shieldCaptain: { fromCopy: 2, brackets: [{ models: 1, points: 225 }] },
+  bladeChampion: { fromCopy: 3, brackets: [{ models: 1, points: 195 }] },
+  sentinelGuard: { fromCopy: 4, brackets: [{ models: 3, points: 270 }] },
+  custodianGuard: { fromCopy: 4, brackets: [{ models: 3, points: 270 }] },
+  custodianWardens: { fromCopy: 2, brackets: [{ models: 2, points: 230 }, { models: 3, points: 325 }] },
+  allarus: { fromCopy: 3, brackets: [{ models: 2, points: 210 }, { models: 3, points: 300 }] },
+  venatari: { fromCopy: 3, brackets: [{ models: 3, points: 280 }] },
+  contemptorAchillus: { fromCopy: 3, brackets: [{ models: 1, points: 260 }] },
+  contemptorGalatus: { fromCopy: 3, brackets: [{ models: 1, points: 250 }] },
   dunerider: { fromCopy: 4, brackets: [{ models: 1, points: 85 }] },
   rhino: { fromCopy: 4, brackets: [{ models: 1, points: 80 }] },
   predatorAnnihilator: { fromCopy: 3, brackets: [{ models: 1, points: 145 }] },

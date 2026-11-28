@@ -20,7 +20,7 @@ import { inTerritory, MISSION_ACTION, objectiveWorth, PRIMARY, SABOTAGE_TERRITOR
 import { reactionAdvice } from '../reactionAdvice'
 
 /** Army Stratagems the AI spends on a good volley / a good fight. */
-const SHOOTING_BUFFS: StratagemId[] = ['stormOfDevastation', 'closeRangeDakka', 'conqueringTyrant', 'blitzingFirepower', 'lethalDosage']
+const SHOOTING_BUFFS: StratagemId[] = ['stormOfDevastation', 'closeRangeDakka', 'conqueringTyrant', 'blitzingFirepower', 'lethalDosage', 'primeTarget']
 const FIGHT_BUFFS: StratagemId[] = ['hitEmHarder', 'hungryVoid', 'adrenalSurge']
 import type { AttackContext, AttackGroup } from '../combat/attack'
 import { damageModFor, invulnFor, toughness, woundTarget } from '../combat/attack'
@@ -54,6 +54,8 @@ export const AI_WEIGHTS: Record<PlayerId, AiWeights> = {
   aeldari: { damageDealt: 1.0, damageTaken: 0.9, objective: 1.0, distance: 0.1, attackOpportunity: 0.3, survival: 1.1, positioning: 0.6 },
   // Adeptus Mechanicus: efficient ranged engagements, careful with expensive Kataphron and Tech-Priests, supports its escorts
   adeptus_mechanicus: { damageDealt: 1.0, damageTaken: 0.85, objective: 1.1, distance: 0.1, attackOpportunity: 0.5, survival: 1.0, positioning: 0.6 },
+  // Adeptus Custodes: few, very tough elite models that win in melee: close in, hold objectives, value every model
+  adeptus_custodes: { damageDealt: 1.0, damageTaken: 0.9, objective: 1.2, distance: 0.15, attackOpportunity: 1.2, survival: 1.0, positioning: 0.5 },
 }
 
 /** Faction temperament: `aggressive` closes the distance to the enemy (original Orks behaviour), `retreats` falls back from a lost melee. */
@@ -69,6 +71,7 @@ export const AI_STYLE: Record<PlayerId, { aggressive: boolean; retreats: boolean
   necrons: { aggressive: false, retreats: false },
   aeldari: { aggressive: false, retreats: true },
   adeptus_mechanicus: { aggressive: false, retreats: true },
+  adeptus_custodes: { aggressive: true, retreats: false },
 }
 /** Melee-first datasheets hunt the enemy even inside a shooting army. */
 const HUNTERS = new Set(['hiveTyrant', 'skorpekhDestroyers', 'scarabSwarms', 'hormagaunts', 'sicarians'])
@@ -613,6 +616,12 @@ export function decide(s: GameState, level: AiLevel = 'standard'): AiDecision | 
       const order = [...mine].sort((a, b) => Number(hasAbility(b, 'drivenFromCover')) - Number(hasAbility(a, 'drivenFromCover')))
       for (const u of order) {
         if (u.shot) continue
+        // Neutronium Cascade Mine (Venatari, once per battle): the biggest enemy within 3″
+        const mine3 = enemiesOf(s, u)
+          .map((e) => ({ e, cmd: { type: 'stratagem', id: 'cascadeMine', unitId: u.id, targetId: e.id } as Command }))
+          .filter((x) => validate(s, x.cmd).ok)
+          .sort((a, b) => Number(isMV(b.e)) - Number(isMV(a.e)))[0]
+        if (mine3) return { cmd: mine3.cmd, explanation: tr('{fac}: “{name}” throws a neutronium mine at “{name2}”.', { fac, name: u.name, name2: mine3.e.name }) }
         if (level !== 'beginner') {
           const own = Math.max(0, ...enemiesOf(s, u).map((e) => shootValue(s, u, e).dmg))
           const boom = enemiesOf(s, u)
@@ -646,6 +655,13 @@ export function decide(s: GameState, level: AiLevel = 'standard'): AiDecision | 
             const buff: Command = { type: 'stratagem', id, unitId: u.id }
             if (validate(s, buff).ok) return { cmd: buff, explanation: tr('{fac}: Stratagem “{name}” for “{name2}” before the volley at “{target}”.', { fac, name: STRATAGEMS[id].name, name2: u.name, target: best.target }) }
           }
+        }
+        // Salvus (Martial Ka'tah, free): before a volley that suffers from cover or a penalty to hit
+        if (best && best.cmd.type === 'shoot' && validate(s, { type: 'stratagem', id: 'salvus', unitId: u.id }).ok) {
+          const t = s.units.find((x) => x.id === (best!.cmd as Extract<Command, { type: 'shoot' }>).targetId)!
+          const plan = shootPlan(s, u, t, best.cmd)
+          if (plan.groups.some((g) => g.ctx.hitMod < 0 || g.ctx.skillWorsen > 0 || (g.ctx.woundMod ?? 0) < 0))
+            return { cmd: { type: 'stratagem', id: 'salvus', unitId: u.id }, explanation: tr('{fac}: ka’tah “Salvus” — “{name}” ignores the penalties shooting at “{target}”.', { fac, name: u.name, target: best.target }) }
         }
         if (best && best.dmg > 0.05)
           return { cmd: best.cmd, explanation: tr('{fac}: unit “{name}” shoots at “{target}” (expected damage ≈ {fmt}).', { fac, name: u.name, target: best.target, fmt: fmt(best.dmg) }) }
@@ -695,6 +711,10 @@ export function decide(s: GameState, level: AiLevel = 'standard'): AiDecision | 
           const worthy = isMV(e) || alive(e).some((m) => profileOf(m).character) || alive(e).reduce((n, m) => n + m.wounds, 0) >= 8
           if (worthy && validate(s, finest).ok)
             return { cmd: finest, explanation: tr('{fac}: “{name}” fights “{name2}” — “Finest Hour” (+3 attacks, Devastating Wounds).', { fac, name: u.name, name2: e.name }) }
+          // Martial Ka'tah (free): Rendax against a vehicle or monster, Dacatarai against the rest
+          const katah: Command = { type: 'stratagem', id: isMV(e) ? 'rendax' : 'dacatarai', unitId: u.id }
+          if (validate(s, katah).ok)
+            return { cmd: katah, explanation: tr('{fac}: ka’tah “{name}” — “{name2}” strikes “{name3}”.', { fac, name: STRATAGEMS[katah.id].name, name2: u.name, name3: e.name }) }
           // an army's melee Stratagem before a fight worth it, keeping 1 CP in reserve
           if (level !== 'beginner' && expectedMelee(s, u, e) >= 2)
             for (const id of FIGHT_BUFFS) {

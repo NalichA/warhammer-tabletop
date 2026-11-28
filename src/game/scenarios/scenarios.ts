@@ -241,6 +241,32 @@ const mechanicusPatrol: Roster = (at) => [
   ]),
 ]
 
+/**
+ * Adeptus Custodes: the Combat Patrol box of 2026 — a Shield-Captain leading 3 Sentinel Guard, 3 more Sentinel Guard,
+ * 3 Venatari with kinetic destroyers and a Contemptor-Achillus Dreadnought (docs/custodes.md).
+ */
+const custodesPatrol: Roster = (at) => [
+  attachUnit(
+    unit('sentinel1', 'sentinelGuard', 'adeptus_custodes', tr('Sentinel Guard I'), [
+      ['sentinelGuard', at(6.5, 5.5)],
+      ['sentinelGuard', at(6.5, 7.6)],
+      ['sentinelGuard', at(6.5, 9.7)],
+    ]),
+    unit('captain', 'shieldCaptain', 'adeptus_custodes', tr('Shield-Captain'), [['shieldCaptain', at(4.5, 7.6)]]),
+  ),
+  unit('sentinel2', 'sentinelGuard', 'adeptus_custodes', tr('Sentinel Guard II'), [
+    ['sentinelGuard', at(6.5, 13)],
+    ['sentinelGuard', at(6.5, 15.1)],
+    ['sentinelGuard', at(6.5, 17.2)],
+  ]),
+  unit('venatari', 'venatari', 'adeptus_custodes', tr('Venatari'), [
+    ['venatari', at(6.5, 20.5)],
+    ['venatari', at(6.5, 22.6)],
+    ['venatari', at(6.5, 24.7)],
+  ]),
+  unit('achillus', 'contemptorAchillus', 'adeptus_custodes', tr('Contemptor-Achillus'), [['contemptorAchillus', at(4, 27)]]),
+]
+
 export const PATROL_ROSTERS: Record<PlayerId, Roster> = {
   marines: marinesPatrol,
   orks: orksPatrol,
@@ -248,6 +274,7 @@ export const PATROL_ROSTERS: Record<PlayerId, Roster> = {
   necrons: necronsPatrol,
   aeldari: aeldariPatrol,
   adeptus_mechanicus: mechanicusPatrol,
+  adeptus_custodes: custodesPatrol,
 }
 
 function units(width: number, sides: [PlayerId, PlayerId], roster: (faction: PlayerId, depthOf?: 'west' | 'east') => Roster): UnitState[] {
@@ -330,12 +357,12 @@ export const SCENARIOS: Scenario[] = [
       tr('A 44″×30″ field and bigger armies; all six armies (Space Marines, Orks, Tyranids, Necrons, Aeldari, Adeptus Mechanicus) are available in any pair — see the army selection screen for the roster. Varied terrain: ruins and woods (vehicles cannot pass), containers (you cannot stand inside), barricades, craters. A longer and tactically richer game.'),
     victory: VICTORY,
     deployment: { west: rect(0, 0, 10, 30), east: rect(34, 0, 10, 30) },
-    factions: ['marines', 'orks', 'tyranids', 'necrons', 'aeldari', 'adeptus_mechanicus'],
+    factions: ['marines', 'orks', 'tyranids', 'necrons', 'aeldari', 'adeptus_mechanicus', 'adeptus_custodes'],
     customArmies: true,
     // a 10″ zone on a 30″ edge: lists over 1000 points do not fit (they play on the 44″×60″ board)
     maxPoints: 1000,
     build: (sides = DEFAULT_SIDES, armies = {}, layout, opts = {}) => {
-      assertSides(['marines', 'orks', 'tyranids', 'necrons', 'aeldari', 'adeptus_mechanicus'], sides)
+      assertSides(['marines', 'orks', 'tyranids', 'necrons', 'aeldari', 'adeptus_mechanicus', 'adeptus_custodes'], sides)
       // layout A (the original) unless another one is asked for; 'random' picks one of the three
       const layoutId: LayoutId = opts.layoutId ? pickLayout(opts.layoutId) : 'A'
       const state = baseState(
@@ -371,10 +398,10 @@ export const SCENARIOS: Scenario[] = [
       tr('A full-size 11th edition board. The deployment map is one of the six cards of the 2026-27 Mission Deck (zones and five objectives: one “home” objective for each side, a central one and two on the flanks), the cover is one of three layouts. The armies are your own rosters; a side without its own roster plays the preset at its opponent’s points limit (1000 points if neither side has a roster). Positions on the maps are reconstructed from the 10th edition maps (on the cards they exist only as pictures).'),
     victory: VICTORY,
     deployment: MAPS.hammerAnvil.deployment,
-    factions: ['marines', 'orks', 'tyranids', 'necrons', 'aeldari', 'adeptus_mechanicus'],
+    factions: ['marines', 'orks', 'tyranids', 'necrons', 'aeldari', 'adeptus_mechanicus', 'adeptus_custodes'],
     customArmies: true,
     build: (sides = DEFAULT_SIDES, armies = {}, layout, opts = {}) => {
-      assertSides(['marines', 'orks', 'tyranids', 'necrons', 'aeldari', 'adeptus_mechanicus'], sides)
+      assertSides(['marines', 'orks', 'tyranids', 'necrons', 'aeldari', 'adeptus_mechanicus', 'adeptus_custodes'], sides)
       const m = MAPS[pickMap(opts.mapId) as MapId]
       const layoutId: LayoutId = pickLayout(opts.layoutId)
       const state = baseState('strike-force', m.board, layout ?? layoutFor(layoutId, m.board), m.objectives.map((o) => o.pos), [], sides)

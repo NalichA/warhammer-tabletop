@@ -11,6 +11,7 @@ export const BLUEPRINT_LINE = {
   necrons: '#e6eef7',
   aeldari: '#c79bff',
   adeptus_mechanicus: '#f0b24a',
+  adeptus_custodes: '#fde68a',
 } as const
 const PAPER = '#0a1f3a'
 
@@ -663,6 +664,95 @@ function dunerider(): string {
     ${cog(22, 50, 7, 8)}${skull(66, 50, 0.55)}`, false)
 }
 
+// ---------------------------------------------------------------- Adeptus Custodes
+// Pale-gold line work: giant gilded warriors with tall helms under a red crest, red cloaks, polearms, swords and shields.
+
+const GOLD = BLUEPRINT_LINE.adeptus_custodes
+const deg = (x1: number, y1: number, x2: number, y2: number) => ((Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI).toFixed(1)
+
+/** A polearm shaft from (x1, y1) to (x2, y2), a leaf blade `len` long beyond it and a bar at its foot; `gun` adds the bolt casing under the blade. */
+function polearm(x1: number, y1: number, x2: number, y2: number, len = 12, gun = false): string {
+  return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="2.4"/><g transform="translate(${x2} ${y2}) rotate(${deg(x1, y1, x2, y2)})">`
+    + `<path d="M0 -3.6 Q${len * 0.55} -3.6 ${len} 0 Q${len * 0.55} 3.6 0 3.6 Z" ${f(GOLD, 0.5)}/><line x1="-1" y1="-5" x2="-1" y2="5" stroke-width="1.8"/>`
+    + `${gun ? `<rect x="-15" y="2.6" width="11" height="4.5" rx="1.5" ${f(GOLD, 0.35)}/>` : ''}</g>`
+}
+
+/** A straight blade from the hilt (x1, y1) to the point (x2, y2), `w` half-width, with a crossguard and a grip. */
+function sword(x1: number, y1: number, x2: number, y2: number, w = 2.4): string {
+  const l = Math.hypot(x2 - x1, y2 - y1)
+  return `<g transform="translate(${x1} ${y1}) rotate(${deg(x1, y1, x2, y2)})"><path d="M0 -${w} L${l - w * 2} -${w} L${l} 0 L${l - w * 2} ${w} L0 ${w} Z" ${f(GOLD, 0.45)}/>`
+    + `<line x1="0" y1="-${w + 3}" x2="0" y2="${w + 3}" stroke-width="2"/><line x1="-5" y1="0" x2="0" y2="0" stroke-width="2.6"/></g>`
+}
+
+/** Tall Custodian helm with a visor and a red crest running from the brow back over the shoulders (`tail` is where it ends). */
+const custHelm = (x = 57, tail = 40) =>
+  `<ellipse cx="${x}" cy="50" rx="8" ry="7" ${f(GOLD, 0.3)}/><path d="M${x + 5.5} 45 Q${x + 8.5} 50 ${x + 5.5} 55" fill="none" stroke-width="1.6"/>`
+  + `<path d="M${x + 6} 50 Q${x - 5} 46.5 ${tail} 49 Q${x - 5} 53.5 ${x + 6} 50 Z" ${rd(0.7)} stroke="${RED}" stroke-width="1.2"/>`
+
+type CustBack = 'none' | 'cloak' | 'cape' | 'robe'
+
+/** Custodian from above: a cloak, a long cape or a heavy robe (with a sash), a broad gilded torso, round pauldrons and the crested helm;
+ * `captain` adds laurel arcs and a longer crest. */
+function custodian(back: CustBack, captain = false): string {
+  const behind = {
+    none: '',
+    cloak: `<path d="M40 24 Q18 32 16 50 Q18 68 40 76" ${rd(0.18)} stroke-dasharray="3 2"/>`,
+    cape: `<path d="M40 20 Q12 28 10 50 Q12 72 40 80" ${rd(0.22)} stroke-dasharray="3 2"/>`,
+    robe: `<path d="M44 20 Q12 24 10 50 Q12 76 44 80 L34 50 Z" ${rd(0.32)}/><path d="M20 36 Q26 50 20 64 M28 30 Q34 50 28 70" fill="none" opacity="0.45"/>`,
+  }[back]
+  const pauldrons = [30, 70].map((y) => `<circle cx="44" cy="${y}" r="10.5" ${f(GOLD, 0.2)}/><circle cx="44" cy="${y}" r="6.5" fill="none" opacity="0.6"/>`).join('')
+  return `${behind}<ellipse cx="46" cy="50" rx="15" ry="20" ${f(GOLD)}/><path d="M38 42 Q46 50 38 58" fill="none" opacity="0.5"/>${pauldrons}`
+    + (back === 'robe' ? `<path d="M38 36 L54 62" fill="none" stroke="${RED}" stroke-width="2.2" opacity="0.8"/>` : '')
+    + custHelm(57, captain ? 34 : 40)
+    + (captain ? `<path d="M50 41 Q57 38 63 43 M50 59 Q57 62 63 57" fill="none" stroke-dasharray="2 1.5"/>` : '')
+}
+
+/** Shield-Captain: long cape and laurels, the pyrithite spear angled forward and a round praesidium shield with a boss. */
+const shieldCaptain = () => base(GOLD, custodian('cape', true) + polearm(32, 76, 76, 32, 13, true)
+  + `<circle cx="64" cy="72" r="10" ${f(GOLD, 0.35)}/><circle cx="64" cy="72" r="5.5" fill="none" opacity="0.7"/><circle cx="64" cy="72" r="1.8" fill="${GOLD}" stroke="none"/>`, false)
+
+/** Sentinel Guard: the sentinel blade raised forward and a tall storm shield with a rib and a chevron. */
+const sentinelGuard = () => base(GOLD, custodian('cloak') + sword(56, 34, 86, 22)
+  + `<path d="M54 58 L76 55 L79 70 L66 85 L52 73 Z" ${f(GOLD, 0.35)}/><path d="M65 59 L66 80" opacity="0.7"/><path d="M58 64 L66 68 L75 63" fill="none" opacity="0.6"/>`, false)
+
+/** Custodian Guard (or, with the heavy robe, a Warden): the guardian spear levelled forward, its bolt casing under the blade. */
+const custodianGuard = (warden = false) => base(GOLD, custodian(warden ? 'robe' : 'cloak') + polearm(20, 63, 80, 63, 12, true), false)
+
+/** Allarus Custodian: Terminator plate (a boxy torso, big shoulder plates), the guardian spear and a balistus grenade launcher on the wrist. */
+const allarus = () => base(GOLD, `<path d="M38 20 Q14 28 12 50 Q14 72 38 80" ${rd(0.18)} stroke-dasharray="3 2"/>
+  <rect x="24" y="30" width="36" height="40" rx="9" ${f(GOLD)}/><path d="M30 40 H54 M30 60 H54" fill="none" opacity="0.5"/>
+  <rect x="32" y="16" width="22" height="18" rx="6" ${f(GOLD, 0.22)}/><rect x="32" y="66" width="22" height="18" rx="6" ${f(GOLD, 0.22)}/>
+  ${custHelm(58, 44)}<rect x="54" y="28" width="18" height="9" rx="3" ${f(GOLD, 0.35)}/><circle cx="74" cy="30.5" r="2.4" ${rd(0.55)}/><circle cx="74" cy="35" r="2.4" ${rd(0.55)}/>
+  ${polearm(20, 64, 80, 64, 12, true)}`, false)
+
+/** Venatari: a jump pack with two thrusters and their exhaust behind, a kinetic destroyer forward and a small tarsus buckler. */
+const venatari = () => base(GOLD, `<path d="M19 40 L9 37 M19 40 L9 43 M19 60 L9 57 M19 60 L9 63" fill="none" stroke-dasharray="2 2" opacity="0.6"/>
+  <rect x="22" y="36" width="12" height="28" rx="3" ${f(GOLD, 0.25)}/><circle cx="24" cy="40" r="4.5" ${f(GOLD, 0.3)}/><circle cx="24" cy="60" r="4.5" ${f(GOLD, 0.3)}/>
+  <circle cx="24" cy="40" r="2" ${rd(0.6)}/><circle cx="24" cy="60" r="2" ${rd(0.6)}/>${custodian('none')}
+  <circle cx="62" cy="33" r="7" ${f(GOLD, 0.35)}/><circle cx="62" cy="33" r="2" fill="${GOLD}" stroke="none"/>
+  <rect x="56" y="58" width="26" height="8" rx="2.5" ${f(GOLD, 0.35)}/><path d="M64 58 V66 M70 58 V66" fill="none" opacity="0.7"/><circle cx="84" cy="62" r="3" ${rd(0.55)}/>`, false)
+
+/** Blade Champion: a long cape and a vaultsword in each hand, both swept forward. */
+const bladeChampion = () => base(GOLD, custodian('cape') + sword(54, 36, 86, 24) + sword(54, 64, 86, 76), false)
+
+/** Contemptor Dreadnought from above (60 mm base): feet behind, a round hull with a dashed inner ring, round shoulders, the sarcophagus plate
+ * and a small head with a red crest; `arms` draws the two weapon arms. */
+const contemptor = (arms: string) => base(GOLD, `
+  <rect x="14" y="30" width="14" height="12" rx="3" ${f(GOLD, 0.15)}/><rect x="14" y="58" width="14" height="12" rx="3" ${f(GOLD, 0.15)}/>
+  <circle cx="42" cy="50" r="22" ${f(GOLD)}/><circle cx="42" cy="50" r="15" fill="none" stroke-dasharray="3 2" opacity="0.6"/>
+  <circle cx="44" cy="27" r="9" ${f(GOLD, 0.3)}/><circle cx="44" cy="73" r="9" ${f(GOLD, 0.3)}/>
+  <path d="M52 38 Q64 50 52 62 L46 59 Q54 50 46 41 Z" ${f(GOLD, 0.35)}/>
+  <circle cx="60" cy="50" r="5" ${f(GOLD, 0.3)}/><path d="M64 50 H48" stroke="${RED}" stroke-width="2.6"/>${arms}`, false)
+
+/** Contemptor-Achillus: a storm bolter arm above; below, the dreadspear angled forward with the second storm bolter under the forearm. */
+const contemptorAchillus = () => contemptor(`<rect x="50" y="18" width="18" height="12" rx="3" ${f(GOLD, 0.3)}/><path d="M68 21 H82 M68 27 H82" fill="none" stroke-width="2.4"/>
+  <rect x="50" y="68" width="16" height="12" rx="3" ${f(GOLD, 0.3)}/><rect x="56" y="80" width="14" height="5" rx="1.5" ${f(GOLD, 0.35)}/>${polearm(38, 88, 76, 64, 14)}`)
+
+/** Contemptor-Galatus: the warblade with its flame nozzle above; below, a huge curved shield held across the front. */
+const contemptorGalatus = () => contemptor(`<rect x="50" y="20" width="16" height="12" rx="3" ${f(GOLD, 0.3)}/>${sword(64, 27, 88, 27, 4.5)}<circle cx="60" cy="34.5" r="2.4" ${rd(0.6)}/>
+  <rect x="50" y="66" width="14" height="12" rx="3" ${f(GOLD, 0.3)}/>
+  <path d="M66 52 Q78 68 66 90 L74 88 Q88 66 74 50 Z" ${f(GOLD, 0.4)}/><path d="M70 55 Q81 68 70 86" fill="none" stroke-dasharray="2 2" opacity="0.7"/>`)
+
 // ---------------------------------------------------------------- vehicles and monsters of data/vehicles.ts
 
 /** Tracked hull seen from above: two tracks and a body (Rhino, Predator). */
@@ -827,6 +917,15 @@ const SVGS: Record<string, string> = {
   onagerPhosphor: onager('phosphor'),
   electroPriest: electroPriest(),
   dunerider: dunerider(),
+  shieldCaptain: shieldCaptain(),
+  sentinelGuard: sentinelGuard(),
+  custodianGuard: custodianGuard(),
+  custodianWarden: custodianGuard(true),
+  allarus: allarus(),
+  venatari: venatari(),
+  bladeChampion: bladeChampion(),
+  contemptorAchillus: contemptorAchillus(),
+  contemptorGalatus: contemptorGalatus(),
   rhino: rhino(),
   predatorAnnihilator: predator(),
   trukk: trukk(),

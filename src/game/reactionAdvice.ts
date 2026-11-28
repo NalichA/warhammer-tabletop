@@ -48,6 +48,8 @@ const DEFENCE_HOW: Partial<Record<StratagemId, string>> = {
   lightningFastReactions: tr('−1 to hit'),
   balefulHalo: tr('−1 to wound'),
   bulwarkImperative: tr('invulnerable 4+'),
+  inAuramiteClad: tr('attacks’ AP 1 worse'),
+  kaptaris: tr('−1 to hit'),
 }
 
 export function reactionAdvice(s: GameState): ReactionOption[] {
@@ -76,8 +78,8 @@ export function reactionAdvice(s: GameState): ReactionOption[] {
       const cmd = s.reaction.attack
       const base = attackDamage(s, cmd)
       const saved = Math.max(0, base - attackDamage(withBuff(s, u.id, c.id), cmd))
-      const worth = saved >= PER_CP * info.cost
-      out.push({ cmd: c, title, value: saved / info.cost, worth, why: tr('The attack of “{name}” will deal ≈ {fmt} wounds; {item} will save ≈ {fmt2}{value}.', { name: findUnit(s, cmd.unitId)!.name, fmt: fmt(base), item: DEFENCE_HOW[c.id], fmt2: fmt(saved), value: worth ? '' : tr(' — too little for ') + info.cost + ' CP' }) })
+      const worth = info.free ? saved >= 0.5 : saved >= PER_CP * info.cost
+      out.push({ cmd: c, title, value: saved / Math.max(1, info.cost), worth, why: tr('The attack of “{name}” will deal ≈ {fmt} wounds; {item} will save ≈ {fmt2}{value}.', { name: findUnit(s, cmd.unitId)!.name, fmt: fmt(base), item: DEFENCE_HOW[c.id], fmt2: fmt(saved), value: worth ? '' : info.free ? tr(' — too little to spend the readiness') : tr(' — too little for ') + info.cost + ' CP' }) })
     } else if (LAST_STAND.includes(c.id) && s.reaction?.attack) {
       // models the attack is expected to kill, the share that rolls 4+ (3+ for riled-up Orks), and what each one hits back for
       const cmd = s.reaction.attack

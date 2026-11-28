@@ -52,6 +52,10 @@ export interface AttackContext {
   snap?: boolean
   /** Precision only for the wounds that come from Critical Hits (Hive Predators) */
   critPrecision?: boolean
+  /** Feel No Pain against mortal wounds only (Aegis of the Emperor): Devastating Wounds */
+  fnpMortal?: number
+  /** re-roll one failed hit roll and one failed wound roll of this attack (Prime Target) */
+  rerollOne?: boolean
 }
 
 export function woundTarget(s: number, t: number): number {
@@ -107,11 +111,18 @@ export function applyDamage(u: UnitState, dmg: number, target?: ModelState): num
   return 0
 }
 
-export function applyMortalWounds(s: GameState, u: UnitState, n: number, why: string) {
+export function applyMortalWounds(s: GameState, u: UnitState, n: number, why: string, r?: Roller) {
+  // Aegis of the Emperor (Adeptus Custodes): Feel No Pain 5+ against mortal wounds
+  let saved = 0
+  if (r && datasheetOf(u).abilities.includes('aegisOfEmperor'))
+    for (let i = 0; i < n; i++) if (r.d6() >= AEGIS_FNP) saved++
   let killed = 0
-  for (let i = 0; i < n && !isDestroyed(u); i++) killed += applyDamage(u, 1)
-  addLog(s, tr('{name}: {n} mortal wounds — {why}.{value}', { name: u.name, n, why, value: killed ? tr(' Models destroyed: {killed}.', { killed }) : '' }), 'minimal')
+  for (let i = 0; i < n - saved && !isDestroyed(u); i++) killed += applyDamage(u, 1)
+  addLog(s, tr('{name}: {n} mortal wounds — {why}.{value}', { name: u.name, n, why, value: killed ? tr(' Models destroyed: {killed}.', { killed }) : '' }) + (saved ? tr(' Aegis of the Emperor cancelled {saved}.', { saved }) : ''), 'minimal')
 }
+
+/** Aegis of the Emperor: Feel No Pain against mortal wounds */
+export const AEGIS_FNP = 5
 
 export interface ResolveResult {
   steps: AttackStep[]
@@ -207,6 +218,8 @@ export function resolveGroup(
   const sustained = group.sustainedHits ?? p.keywords.sustainedHits ?? 0
   let sustainedHitsGained = 0
   let rerolls = 0
+  let oneHitRerolled = false
+  let oneWoundRerolled = false
   if (p.skill === null) {
     hits = attacks
     steps.push({ meta: { kind: 'hit', auto: true }, label: tr('Hit'), target: tr('auto'), dice: [], note: tr('Torrent: all {attacks} attacks hit automatically.', { attacks }) })
@@ -217,6 +230,12 @@ export function resolveGroup(
       let v = roller.d6()
       let from: number | undefined
       if ((ctx.rerollHits === 'ones' && v === 1) || (ctx.rerollHits === 'all' && !passes(v))) {
+        from = v
+        v = roller.d6()
+        rerolls++
+      }
+      if (from === undefined && !passes(v) && ctx.rerollOne && !oneHitRerolled) {
+        oneHitRerolled = true
         from = v
         v = roller.d6()
         rerolls++
@@ -241,7 +260,7 @@ export function resolveGroup(
       ctx.skillWorsen < 0 ? tr('{value}: skill {skill}+ → {skill2}+', { value: ctx.skillNote ?? tr('bonus'), skill: p.skill, skill2: skill }) : '',
       psy && ctx.skillWorsen > 0 && !ctx.snap ? tr('Psychic: cover and to-hit penalties are ignored') : '',
       mod ? tr('modifier {value}{mod} ({list})', { value: mod > 0 ? '+' : '', mod, list: ctx.hitModNotes.join(', ') }) : '',
-      rerolls ? tr('re-roll ({value}): {rerolls}', { value: ctx.rerollHits === 'all' ? tr('all misses') : tr('1s'), rerolls }) : '',
+      rerolls ? tr('re-roll ({value}): {rerolls}', { value: ctx.rerollHits === 'all' ? tr('all misses') : ctx.rerollHits === 'ones' ? tr('1s') : tr('one die'), rerolls }) : '',
       ...commandRerolls.slice(before),
       ctx.lethalHits && autoWounds ? tr('Lethal Hits: {autoWounds} critical hits wound automatically', { autoWounds }) : '',
       sustainedHitsGained ? tr('Sustained Hits: +{sustainedHitsGained} extra hits', { sustainedHitsGained }) : '',
@@ -262,6 +281,12 @@ export function resolveGroup(
     let v = roller.d6()
     let from: number | undefined
     if (!wins(v) && (p.keywords.twinLinked || ctx.rerollWounds === 'all' || (ctx.rerollWounds === 'ones' && v === 1))) {
+      from = v
+      v = roller.d6()
+      woundRerolls++
+    }
+    if (from === undefined && !wins(v) && ctx.rerollOne && !oneWoundRerolled) {
+      oneWoundRerolled = true
       from = v
       v = roller.d6()
       woundRerolls++
@@ -301,9 +326,10 @@ export function resolveGroup(
   const grid = p.range !== 'melee' && datasheetOf(target).abilities.includes('repulsorGrid')
   /** Feel No Pain: roll for every point of damage to model `m` (any model of the unit when absent), returns the damage that goes through */
   let fnpShown: number | undefined
-  const throughFnp = (n: number, m?: ModelState) => {
+  const throughFnp = (n: number, m?: ModelState, mortal = false) => {
     const own = m ? ctx.fnpByModel?.[m.id] : undefined
-    const fnp = own && ctx.fnp ? Math.min(own, ctx.fnp) : own ?? ctx.fnp
+    const values = [own, ctx.fnp, mortal ? ctx.fnpMortal : undefined].filter((x): x is number => x !== undefined)
+    const fnp = values.length ? Math.min(...values) : undefined
     if (!fnp) return n
     fnpShown = fnpShown === undefined ? fnp : Math.min(fnpShown, fnp)
     let left = n
@@ -361,14 +387,14 @@ export function resolveGroup(
     if (ctx.fnpByModel) {
       for (let k = 0; k < mw && !isDestroyed(target); k++) {
         const m = pickModelForDamage(target)!
-        if (!throughFnp(1, m)) continue
+        if (!throughFnp(1, m, true)) continue
         const before = m.wounds
         killed += applyDamage(target, 1, m)
         damage += before - m.wounds
       }
       continue
     }
-    mw = throughFnp(mw)
+    mw = throughFnp(mw, undefined, true)
     for (let k = 0; k < mw && !isDestroyed(target); k++) {
       const before = target.models.reduce((a, m) => a + m.wounds, 0)
       killed += applyDamage(target, 1)
