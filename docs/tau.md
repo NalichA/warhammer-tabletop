@@ -66,7 +66,7 @@ The army builder offers them inside the loadouts of the commanders, the Fireblad
    - BS 1 better;
    - Ignores Cover, if the Observer is MARKERLIGHT.
 4. The player can change this in the Stratagem panel while the unit has not shot:
-   - **Spot a target**: one button per enemy;
+   - **Spot a target**: an Observer has one button per enemy, to change its target. A unit that is not an Observer yet has a single button, and the game picks the toughest enemy it sees;
    - **Stop observing**.
 
 Both buttons are free.
@@ -108,7 +108,7 @@ Each of these is marked in the unit card:
 - Scouts 7″ (Pathfinders, Kroot): there is no pre-battle move;
 - Indirect Fire (support turret, smart missile systems): these weapons need line of sight.
 
-*Simplification:* Targeting Array (Hammerhead) re-rolls one hit and one wound roll, instead of one of the two.
+*Simplification:* Targeting Array (Hammerhead) re-rolls one hit and one wound roll of its first weapon, instead of one of the two.
 
 ## Engine changes shared with every army
 
