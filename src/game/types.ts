@@ -228,6 +228,7 @@ export type AbilityId =
   | 'stealthDrones'
   | 'novaCharge'
   | 'loneOperative'
+  | 'scouts7'
   // Orks beyond the Introductory Set
   | 'mightIsRight'
   | 'intimidatingMotivation'
@@ -417,6 +418,9 @@ export interface UnitState {
   /** Suppression Volley (Strike Team): the T'au unit that suppressed this one (−1 to its hit rolls while that unit lives,
    * until the start of the T'au player's next turn) */
   suppressedBy?: string
+  /** DS8 Support Turret: whether the unit Remained Stationary in its last Movement phase (set when that phase ends,
+   * cleared at the start of its owner's next turn) */
+  turretUp?: boolean
   /** Nova Charge (Riptide) already used (once per battle; absent until then) */
   novaUsed?: boolean
 }

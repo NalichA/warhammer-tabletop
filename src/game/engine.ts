@@ -19,7 +19,7 @@ import { aiArrivalTarget, arrivalProblem, arrivalSpot, arrive, expireReserves, r
 import { applySecondary, secondaryCommandStart, secondaryProblem, secondaryTurnEnd } from './rules/secondaries'
 import { actionProblem, MISSION_ACTION, missionBattleEnd, missionCommandEnd, missionTurnEnd, missionTurnStart, PRIMARY } from './rules/missions'
 import { chaosCommandStart, chaosMelee, chaosShooting, darkAscension, hatredOf, hatredUnit, pacted } from './rules/chaos'
-import { AMBUSH_RANGE, canObserve, endSuppression, KAUYON_FROM, observedBy, offersSpotting, spottedOf, suppressed, tauRangedDefence, tauShooting, tauShootingStart } from './rules/tau'
+import { AMBUSH_RANGE, canObserve, endSuppression, KAUYON_FROM, observedBy, offersSpotting, pickSpot, spottedOf, suppressed, tauRangedDefence, tauShooting, tauShootingStart } from './rules/tau'
 import { apWorse, custodesCommandStart, custodesMelee, custodesShooting, markSwords, spendReadiness } from './rules/custodes'
 import { AEGIS_FNP, applyMortalWounds, resolveGroup, type AttackContext, type AttackGroup, type RerollHook, type RerollKind } from './combat/attack'
 import { moveProblem, planMove } from './rules/movement'
@@ -304,7 +304,7 @@ export function shootPlan(
   const deck = firingDeckWeapons(s, unit)
   for (const m of alive(unit)) {
     // DS8 Support Turret: the Shas'ui fires it only if the unit Remained Stationary
-    const ranged = [...weaponsOf(m), ...(m === alive(unit)[0] ? deck : [])].filter((w) => w.profiles[0].range !== 'melee' && (w.id !== 'supportTurret' || unit.move === 'none'))
+    const ranged = [...weaponsOf(m), ...(m === alive(unit)[0] ? deck : [])].filter((w) => w.profiles[0].range !== 'melee' && (w.id !== 'supportTurret' || (unit.turretUp ?? (s.activePlayer === unit.owner && unit.move === 'none'))))
     const cq = ranged.filter((w) => w.profiles[0].keywords.closeQuarters)
     const main = ranged.filter((w) => !w.profiles[0].keywords.closeQuarters)
     // close-quarters shooting (10.06): MONSTER/VEHICLE may use any non-Blast ranged weapon
@@ -451,7 +451,7 @@ export function shootPlan(
     if (onslaught && !g.notes.includes('Onslaught')) g.notes.push('Onslaught: Assault + Lethal Hits')
     custodesShooting(s, unit, target, g)
     chaosShooting(s, unit, target, g)
-    tauShooting(s, unit, target, g)
+    tauShooting(s, unit, target, g, plan.groups.length === 0)
     tauRangedDefence(target, g)
     plan.groups.push(g)
   }
@@ -1037,6 +1037,7 @@ export function shockFailChance(s: GameState, u: UnitState): number {
 function commandPhase(s: GameState, r: Roller) {
   // Suppression Volley lasts until the start of the suppressing player's next turn
   endSuppression(s)
+  for (const u of s.units) if (u.owner === s.activePlayer && u.turretUp !== undefined) delete u.turretUp
   // Omnissiah's Blessing lasts until the start of its player's next Command phase
   resetBlessings(s, s.activePlayer)
   cawlCommandStart(s, r)
@@ -1407,6 +1408,8 @@ export function apply(state: GameState, cmd: Command, r: Roller): GameState {
       if (s.phase === 'movement') {
         for (const u of s.units) if (u.advanceRoll !== null && u.move === 'none') u.move = 'advance'
         holdScoutedObjectives(s, s.activePlayer, 'thievinScavengers')
+        // DS8 Support Turret: set up by a unit that Remained Stationary, until the start of its owner's next turn
+        for (const u of s.units) if (u.owner === s.activePlayer && hasAbility(u, 'supportTurret')) u.turretUp = u.move === 'none'
       }
       if (s.phase === 'command') {
         autoBlessings(s, r)
@@ -1951,6 +1954,9 @@ export function stratagemActions(s: GameState, unitId: string): ActionInfo[] {
       })
     } else if (info.id === 'temptingTrap') {
       s.objectives.forEach((o, i) => strat(`strat:${info.id}:${o.id}`, tr('📜 {name} ({cost} CP): Trap objective {value}', { name: info.name, cost: info.cost, value: tr('O{value}', { value: i + 1 }) }), { type: 'stratagem', id: info.id, unitId, targetId: o.id }))
+    } else if (info.id === 'spotTarget' && !observedBy(s, u)) {
+      // a unit that is not an Observer yet: one button, the game picks its target (an Observer gets one per enemy)
+      strat(`strat:${info.id}`, tr('📜 {name}: become an Observer (the game picks the target)', { name: info.name }), { type: 'stratagem', id: info.id, unitId })
     } else if (TARGETED.has(info.id)) {
       // army entries aimed at an enemy unit (the Venatari's mine): one button per enemy
       for (const e of enemiesOf(s, u))
@@ -2133,6 +2139,8 @@ function stratagemProblem(s: GameState, unit: UnitState, cmd: Extract<Command, {
     case 'spotTarget': {
       if (!offersSpotting(unit)) return fail(tr('Only a MARKERLIGHT unit with For the Greater Good can be an Observer here.'))
       if (!canObserve(unit) || !observerEligible(s, unit)) return fail(tr('The unit cannot be an Observer: it has shot, is Battle-shocked or cannot shoot in this phase.'))
+      // no target: the game picks one (the button of a unit that is not an Observer yet)
+      if (!cmd.targetId) return pickSpot(s, unit) ? OK : fail(tr('No visible enemy unit that is not spotted yet.'))
       if (!target || target.owner === me || isDestroyed(target)) return fail(tr('Choose an enemy unit.'))
       const by = spottedOf(s, me)[target.id]
       if (by === unit.id) return fail(tr('The unit already observes this enemy unit.'))
@@ -2244,7 +2252,8 @@ function observerEligible(s: GameState, u: UnitState): boolean {
 
 /** Coordinated Leadership (Ethereal): at the end of the Command phase, a D6 for each Ethereal: 4+ is 1 CP. */
 function coordinatedLeadership(s: GameState, r: Roller) {
-  for (const u of unitsOf(s, s.activePlayer)) {
+  // an Ethereal embarked within a TRANSPORT counts too (FAQ)
+  for (const u of [...unitsOf(s, s.activePlayer), ...(s.embarked ?? []).filter((x) => x.owner === s.activePlayer)]) {
     if (isDestroyed(u) || !hasAbility(u, 'coordinatedLeadership')) continue
     const v = r.d6()
     if (v >= 4) s.players[u.owner].cp++
@@ -2269,7 +2278,7 @@ function applyFree(s: GameState, u: UnitState, cmd: Extract<Command, { type: 'st
     const map = (s.players[u.owner].spotted ??= {})
     for (const e of Object.keys(map)) if (map[e] === u.id) delete map[e]
     if (cmd.id === 'stopObserving') { addLog(s, tr('For the Greater Good: “{name}” is no longer an Observer.', { name: u.name }), 'minimal'); return }
-    const t = findUnit(s, cmd.targetId!)!
+    const t = cmd.targetId ? findUnit(s, cmd.targetId)! : pickSpot(s, u)!
     map[t.id] = u.id
     addLog(s, tr('For the Greater Good: “{name}” observes “{target}”.', { name: u.name, target: t.name }), 'minimal')
     return

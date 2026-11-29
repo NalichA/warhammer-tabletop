@@ -50,15 +50,21 @@ function autoObservers(s: GameState, eligible: (u: UnitState) => boolean): UnitS
   return marker.slice(0, 1)
 }
 
+/** The enemy unit the game spots for this Observer: the toughest visible one that nobody has spotted yet. */
+export function pickSpot(s: GameState, o: UnitState): UnitState | undefined {
+  const map = spottedOf(s, o.owner)
+  return s.units
+    .filter((e) => e.owner !== o.owner && !isDestroyed(e) && alive(e).length && !map[e.id] && unitCanSee(s, o, e))
+    .sort((a, b) => woundsLeft(b) - woundsLeft(a) || a.id.localeCompare(b.id))[0]
+}
+
 /** Start of the T'au Shooting phase: each automatic Observer marks the toughest visible enemy unit not spotted yet. */
 export function tauShootingStart(s: GameState, eligible: (u: UnitState) => boolean) {
   if (s.activePlayer !== TAU || !s.players[TAU]) return
   const map: Record<string, string> = {}
   s.players[TAU].spotted = map
   for (const o of autoObservers(s, eligible)) {
-    const foe = s.units
-      .filter((e) => e.owner !== TAU && !isDestroyed(e) && alive(e).length && !map[e.id] && unitCanSee(s, o, e))
-      .sort((a, b) => woundsLeft(b) - woundsLeft(a) || a.id.localeCompare(b.id))[0]
+    const foe = pickSpot(s, o)
     if (!foe) continue
     map[foe.id] = o.id
     addLog(s, tr('For the Greater Good: “{name}” observes “{target}” (picked automatically; the buttons in the Stratagem panel change it).', { name: o.name, target: foe.name }), 'minimal')
@@ -78,7 +84,7 @@ export function guidedBy(s: GameState, unit: UnitState, target: UnitState): Unit
 }
 
 /** Ranged modifiers of For the Greater Good, Kauyon, its Stratagems and the T'au unit abilities, on one attack group. */
-export function tauShooting(s: GameState, unit: UnitState, target: UnitState, g: AttackGroup & { ctx: AttackContext }) {
+export function tauShooting(s: GameState, unit: UnitState, target: UnitState, g: AttackGroup & { ctx: AttackContext }, first = true) {
   if (!isTau(unit)) return
   const ctx = g.ctx
   const better = (why: string) => {
@@ -137,7 +143,8 @@ export function tauShooting(s: GameState, unit: UnitState, target: UnitState, g:
   if (hasAbility(unit, 'starscythe') && !isMV(target)) { g.profile = { ...g.profile, ap: g.profile.ap - 1 }; g.notes.push(tr('Starscythe: AP +1')) }
   if (hasAbility(unit, 'sunforge') && isMV(target)) { ctx.rerollWounds = 'all'; g.notes.push(tr('Sunforge: re-roll wounds')) }
   if (hasAbility(unit, 'armourHunter') && isMV(target)) { ctx.hitMod = Math.min(1, ctx.hitMod + 1); ctx.hitModNotes.push(tr('Armour Hunter +1')) }
-  if (hasAbility(unit, 'targetingArray')) { ctx.rerollOne = true; g.notes.push(tr('Targeting Array: re-roll one hit and one wound')) }
+  // Targeting Array: once per volley, so only the first weapon group gets the re-roll
+  if (hasAbility(unit, 'targetingArray') && first) { ctx.rerollOne = true; g.notes.push(tr('Targeting Array: re-roll one hit and one wound')) }
   if (hasBuff(unit, 'novaCharge') && NOVA_WEAPONS.has(g.weaponName)) { g.profile = { ...g.profile, keywords: { ...g.profile.keywords, devastatingWounds: true } }; g.notes.push(tr('Nova Charge: Devastating Wounds')) }
 }
 
@@ -166,5 +173,6 @@ export function endSuppression(s: GameState) {
   for (const u of s.units) if (u.suppressedBy && s.units.find((x) => x.id === u.suppressedBy)?.owner === s.activePlayer) delete u.suppressedBy
 }
 
-/** The unit offers the For the Greater Good buttons: MARKERLIGHT units only (the useful Observers, fewer buttons). */
+/** The unit offers the For the Greater Good buttons: MARKERLIGHT units only (the useful Observers, fewer buttons). An
+ * Observer gets one button per enemy to change its target; another unit one button, and the game picks the target. */
 export const offersSpotting = (u: UnitState) => isTau(u) && markerlight(u) && hasAbility(u, 'forGreaterGood')

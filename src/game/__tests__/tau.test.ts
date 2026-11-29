@@ -3,7 +3,7 @@ import { composeUnit, listPoints, presetList } from '../army/armyList'
 import { seededRoller } from '../dice/dice'
 import { apply, maxMove, meleeSetup, shootPlan, stratagemActions, validate } from '../engine'
 import { alive, newUnit } from '../gameState'
-import { PROFILES, WEAPONS } from '../data/datasheets'
+import { DATASHEETS, PROFILES, WEAPONS } from '../data/datasheets'
 import { decide } from '../ai/ai'
 import type { Command, GameState, Vec } from '../types'
 import { battle, column, place } from './helpers'
@@ -228,5 +228,71 @@ describe('T’au Empire: audit fixes', () => {
     const items = (id: string) => PROFILES[id].weapons.filter((w) => !['cmdFists', 'gunDrone'].includes(w)).reduce((n, w) => n + Number(/X(\d)$/.exec(w)?.[1] ?? 1), 0) + (PROFILES[id].invuln ? 1 : 0)
     for (const id of ['commanderEnforcer', 'commanderEnforcerCloudspear', 'commanderEnforcerFusion', 'commanderEnforcerMissiles', 'commanderColdstar', 'commanderColdstarMarker', 'commanderColdstarFusion'])
       expect(items(id), id).toBeLessThanOrEqual(4)
+  })
+})
+
+describe('T’au Empire: polish', () => {
+  it('a unit that is not an Observer has one button (the game picks the target); an Observer has one per enemy', () => {
+    const { s, find, foe } = setup('shooting')
+    const pf = find('pathfinderTeam')
+    place(s, pf.id, column(10, 4, 10, 1.2))
+    place(s, foe('intercessors').id, column(20, 6, 5, 1.3))
+    place(s, foe('redemptor').id, [{ x: 24, y: 20 }])
+    const buttons = (st: GameState) => stratagemActions(st, pf.id).filter((a) => a.cmd?.type === 'stratagem' && a.cmd.id === 'spotTarget').map((a) => a.cmd as Extract<Command, { type: 'stratagem' }>)
+    expect(buttons(s)).toEqual([{ type: 'stratagem', id: 'spotTarget', unitId: pf.id }])
+    const after = apply(s, buttons(s)[0], seededRoller(1))
+    // the toughest visible enemy, as at the start of the phase
+    expect(after.players.tau_empire.spotted).toEqual({ [foe('redemptor').id]: pf.id })
+    const again = buttons(after)
+    expect(again.length).toBeGreaterThan(0)
+    expect(again.every((c) => c.targetId && c.targetId !== foe('redemptor').id)).toBe(true)
+  })
+
+  it('DS8 Support Turret: set up by standing still in the Movement phase, it also fires in the opponent’s turn', () => {
+    const turret = WEAPONS.supportTurret.name
+    const fires = (st: GameState, id: string, targetId: string) => shootPlan(st, st.units.find((u) => u.id === id)!, st.units.find((u) => u.id === targetId)!).groups.some((g) => g.weaponName === turret)
+    const { s, find, foe } = setup('movement')
+    const br = find('breacherTeam'), target = foe('intercessors')
+    place(s, br.id, column(14, 4, 10, 1.2))
+    place(s, target.id, column(30, 6, 5, 1.3))
+    const still = apply(s, { type: 'endPhase' }, seededRoller(1))
+    expect(still.units.find((u) => u.id === br.id)!.turretUp).toBe(true)
+    const theirTurn: GameState = { ...still, activePlayer: 'marines' }
+    expect(fires(theirTurn, br.id, target.id)).toBe(true)
+    // a unit that moved has no turret, in its own turn or the opponent's
+    br.move = 'normal'
+    const moved = apply(s, { type: 'endPhase' }, seededRoller(1))
+    expect(moved.units.find((u) => u.id === br.id)!.turretUp).toBe(false)
+    expect(fires(moved, br.id, target.id)).toBe(false)
+    expect(fires({ ...moved, activePlayer: 'marines' }, br.id, target.id)).toBe(false)
+    // before its first Movement phase (the opponent has the first turn) there is no turret either
+    const { s: fresh, find: f2, foe: e2 } = setup('shooting')
+    place(fresh, f2('breacherTeam').id, column(14, 4, 10, 1.2))
+    place(fresh, e2('intercessors').id, column(30, 6, 5, 1.3))
+    expect(fires({ ...fresh, activePlayer: 'marines' }, f2('breacherTeam').id, e2('intercessors').id)).toBe(false)
+  })
+
+  it('Targeting Array: one re-roll per volley (the first weapon), not one per weapon', () => {
+    const { s, foe } = setup('shooting')
+    const hh = add(s, 'hh', 'hammerhead', 1, [{ x: 10, y: 10 }])
+    const target = foe('intercessors')
+    place(s, target.id, column(22, 8, 5, 1.3))
+    const groups = shootPlan(s, hh, target).groups
+    expect(groups.length).toBeGreaterThan(1)
+    expect(groups.map((g) => !!g.ctx.rerollOne)).toEqual([true, ...groups.slice(1).map(() => false)])
+  })
+
+  it('Coordinated Leadership works for an Ethereal embarked within a transport', () => {
+    const { s } = setup('command')
+    const eth = add(s, 'eth', 'ethereal', 1, [{ x: 5, y: 5 }])
+    s.units = s.units.filter((u) => u.id !== eth.id)
+    s.embarked = [{ ...eth, embarkedIn: s.units.find((u) => u.datasheetId === 'devilfish')!.id }]
+    const after = apply(s, { type: 'endPhase' }, seededRoller(1))
+    expect(after.diceLog.some((d) => d.title === tr('Coordinated Leadership: {name}', { name: eth.name }))).toBe(true)
+  })
+
+  it('Pathfinders and Kroot show Scouts 7″', () => {
+    expect(DATASHEETS.pathfinderTeam.abilities).toContain('scouts7')
+    expect(DATASHEETS.krootCarnivores.abilities).toContain('scouts7')
   })
 })

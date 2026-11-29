@@ -183,7 +183,7 @@ export const TAU_DATASHEETS: Record<string, Datasheet> = {
   pathfinderTeam: {
     id: 'pathfinderTeam', name: tr('Pathfinder Team'), faction: 'tau_empire',
     keywords: ['INFANTRY', 'GRENADES', 'MARKERLIGHT', 'PATHFINDER TEAM', TAU],
-    abilities: ['forGreaterGood', 'scouts', 'targetUploaded'],
+    abilities: ['forGreaterGood', 'scouts7', 'targetUploaded'],
     description: tr('Scouts with markerlights: the best Observers; three rail rifles, and against their own Spotted unit BS +1 and Ignores Cover.'),
   },
   stealthBattlesuits: {
@@ -219,7 +219,7 @@ export const TAU_DATASHEETS: Record<string, Datasheet> = {
   krootCarnivores: {
     id: 'krootCarnivores', name: tr('Kroot Carnivores'), faction: 'tau_empire',
     keywords: ['INFANTRY', 'GRENADES', 'KROOT', 'CARNIVORES', TAU],
-    abilities: ['scouts', 'stealth', 'fieldcraft'],
+    abilities: ['scouts7', 'stealth', 'fieldcraft'],
     description: tr('Kroot mercenaries (no For the Greater Good): Stealth, good in melee for T’au, an objective they hold stays yours.'),
   },
   hammerhead: {
@@ -258,7 +258,7 @@ export const TAU_ABILITY_TEXT: Record<string, string> = {
   failureNotOption: tr('Failure Is Not an Option: while the Ethereal leads a unit, the unit has Feel No Pain 5+.'),
   coordinatedLeadership: tr('Coordinated Leadership: at the end of your Command phase roll a D6: on a 4+ you gain 1 CP.'),
   suppressionVolley: tr('Suppression Volley: after the unit shoots, an enemy INFANTRY unit it hit is suppressed until the start of your next turn while this unit lives: −1 to its hit rolls.'),
-  supportTurret: tr('DS8 Support Turret: if the unit Remained Stationary, its Shas’ui also fires the support turret (30″, 2 shots, Twin-linked). Indirect Fire is not modelled.'),
+  supportTurret: tr('DS8 Support Turret: if the unit Remained Stationary, its Shas’ui also fires the support turret (30″, 2 shots, Twin-linked), until the start of your next turn. Indirect Fire is not modelled.'),
   breachAndClear: tr('Breach and Clear: ranged attacks against an enemy unit within range of an objective re-roll the wound roll.'),
   targetUploaded: tr('Target Uploaded: the unit’s attacks against its own Spotted unit have BS 1 better and Ignores Cover.'),
   forwardObservers: tr('Forward Observers: while the unit is an Observer, Guided units re-roll hit and wound rolls of 1 against its Spotted unit.'),
@@ -270,10 +270,11 @@ export const TAU_ABILITY_TEXT: Record<string, string> = {
   advancedArmour: tr('Advanced Armour: Feel No Pain 4+ against mortal wounds.'),
   fieldcraft: tr('Fieldcraft: at the end of your Command phase, an objective you control with this unit on it stays yours until the enemy’s level of control is higher.'),
   armourHunter: tr('Armour Hunter: +1 to hit against MONSTERS and VEHICLES.'),
-  targetingArray: tr('Targeting Array: when it shoots, it re-rolls one hit roll or one wound roll (here: one of each).'),
+  targetingArray: tr('Targeting Array: when it shoots, it re-rolls one hit roll or one wound roll (here: one of each, for its first weapon).'),
   rapidDeployment: tr('Rapid Deployment: units can disembark after the Devilfish Advanced. [Not implemented yet.]'),
   stealthDrones: tr('Stealth Drones: twice per battle the Damage of an attack allocated to the Ghostkeel becomes 0. [Not implemented yet.]'),
   novaCharge: tr('Nova Charge: once per battle, when the Riptide shoots, its main gun gets Devastating Wounds until the end of the phase (a button in the Stratagem panel).'),
+  scouts7: tr('Scouts 7″: pre-battle move of up to 7″. [Not implemented: there is no pre-battle movement.]'),
   loneOperative: tr('Lone Operative: unless it is part of an attached unit, it can be shot only from within 12″.'),
 }
 

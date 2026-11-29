@@ -313,7 +313,7 @@ export const TAU_STRATAGEMS: StratagemInfo[] = [
   {
     id: 'spotTarget', faction: 'tau_empire', free: 'ability', name: tr('Spot a target'), nameEn: 'For the Greater Good (Observer)', cost: 0, phases: ['shooting'],
     text: tr('For the Greater Good: the unit becomes an Observer and marks this visible enemy unit as Spotted until the end of the phase (instead of its earlier target). Your other units shoot at it with BS 1 better, and with Ignores Cover after a MARKERLIGHT Observer.'),
-    when: tr('Mark the enemy most of your guns will shoot at this phase.'),
+    when: tr('Mark the enemy most of your guns will shoot at this phase. A unit that is not an Observer yet gets one button: the game picks the toughest enemy it sees; then it can pick another.'),
   },
   {
     id: 'stopObserving', faction: 'tau_empire', free: 'ability', name: tr('Stop observing'), nameEn: 'For the Greater Good (no Observer)', cost: 0, phases: ['shooting'],
