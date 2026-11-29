@@ -2220,6 +2220,8 @@ function darkPact(s: GameState, u: UnitState, id: StratagemId, r: Roller) {
   pushDice(s, tr('Dark Pact: {name}', { name: u.name }), [{ label, target: `${ld}+`, dice: dice.map((x) => ({ value: x, success: pass })), note: tr('Total {total} vs Ld {ld}+', { total, ld }) }],
     pass ? tr('{name}: the pact holds.', { name: u.name }) : tr('{name}: the pact bites back — {mw} mortal wounds.', { name: u.name, mw }))
   if (mw) applyMortalWounds(s, u, mw, tr('Dark Pact'), r)
+  // the mortal wounds may take the unit out of engagement range (or the board): the order of the fights moves on
+  if (mw && s.fight) advanceFight(s)
   if (isDestroyed(u)) { addLog(s, tr('Unit “{name}” is destroyed!', { name: u.name }), 'minimal'); checkWinner(s); return }
   const both = darkAscension(s, u)
   const buffs: StratagemId[] = both ? ['pactLethal', 'pactSustained'] : [id]

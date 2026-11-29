@@ -18,3 +18,19 @@ describe('AI: Swift as the Wind for a step just over Move', () => {
     }
   })
 })
+
+// Found by the same balance runs: a failed Dark Pact killed the only Terminator in engagement range, the unit could no
+// longer fight, and the Fight phase waited for a Chaos unit that did not exist (the AI had no command left).
+describe('a failed Dark Pact that takes the unit out of engagement range', () => {
+  it('Aeldari against Chaos Space Marines (with Terminators), seed 1: the AI always has a legal command', { timeout: 180_000 }, () => {
+    const one = (datasheetId: string, size: number) => ({ datasheetId, size })
+    const chaos = { limit: 1000 as const, units: [one('chaosLord', 1), one('darkApostle', 3), one('legionaries', 10), one('legionaries', 10), one('havocs', 5), one('chaosTerminators', 5), one('helbrute', 1)] }
+    let s = startGame(scenarioById('combat-patrol').build(['aeldari', 'chaos_space_marines'], { aeldari: presetList('aeldari', 1000), chaos_space_marines: chaos }), seededRoller(1))
+    for (let n = 0; n < 160 && !s.winner; n++) {
+      const d = decide(s, 'standard')
+      expect(d, `command ${n}: phase ${s.phase}, ${s.activePlayer}`).not.toBeNull()
+      expect(validate(s, d!.cmd)).toEqual({ ok: true })
+      s = apply(s, d!.cmd, seededRoller(s.rng))
+    }
+  })
+})
