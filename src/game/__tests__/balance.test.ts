@@ -5,6 +5,8 @@
 // BALANCE_POINTS=1000 plays the presets of that limit on both sides (points-matched) instead of the Combat Patrol rosters
 // (lists over 1000 points play on the 44″×60″ board). BALANCE_SHARD=2/4 plays every 4th pairing starting with the 2nd,
 // so several processes can share the work; BALANCE_JSON=path also writes the raw results there.
+// The army table has "Ranged models that fired": over the army's own Shooting phases, the share of its models with a
+// ranged weapon (pistols aside) that fired. BALANCE_H2H compares two sets of AI weights directly (see below).
 // Results are summarised in docs/armies.md; re-run after any rules, datasheet or AI change.
 
 import { writeFileSync } from 'node:fs'
@@ -12,7 +14,8 @@ import { describe, it } from 'vitest'
 import { presetList, type PointsLimit } from '../army/armyList'
 import { AI_STYLE, AI_WEIGHTS, decide } from '../ai/ai'
 import { seededRoller } from '../dice/dice'
-import { apply, startGame } from '../engine'
+import { apply, shootPlan, startGame } from '../engine'
+import { alive, isEngaged, weaponsOf } from '../gameState'
 import { FACTION_NAME } from '../data/datasheets'
 import { scenarioById } from '../scenarios/scenarios'
 import { FACTIONS, type GameState, type PlayerId } from '../types'
@@ -24,6 +27,9 @@ const SHARD = (process.env.BALANCE_SHARD ?? '1/1').split('/').map(Number)
 // the AI of this run only
 for (const [f, w] of Object.entries(JSON.parse(process.env.BALANCE_WEIGHTS ?? '{}'))) Object.assign(AI_WEIGHTS[f as PlayerId], w)
 for (const [f, w] of Object.entries(JSON.parse(process.env.BALANCE_STYLE ?? '{}'))) Object.assign(AI_STYLE[f as PlayerId], w)
+// head to head: BALANCE_H2H='{"nextShot":0}' plays every battle twice, each side in turn playing with these AI weights
+// (the "old" AI) against the current ones, and counts the wins of the current AI
+const H2H: Record<string, number> | null = process.env.BALANCE_H2H ? JSON.parse(process.env.BALANCE_H2H) : null
 
 interface Result {
   winner: PlayerId | 'draw'; round: number; vp: Record<string, number>; first: PlayerId; lost: Record<string, number>; actions: number
@@ -33,7 +39,15 @@ interface Result {
   alive: Record<string, number>; units: Record<string, number>
   /** counts of faction-ability events during the battle (command types, dice-log titles, log lines) */
   uses: Record<string, number>
+  /** over the army's own Shooting phases: ranged models that fired / ranged models it had on the battlefield (units in
+   * engagement range are not counted). The human equivalent is "N of M models shoot". */
+  fired: Record<string, number>; ranged: Record<string, number>
+  /** head to head: the side that played with the old AI weights */
+  old?: PlayerId
 }
+
+/** Models of the unit that carry a ranged weapon other than a pistol. */
+const rangedModels = (u: GameState['units'][number]) => alive(u).filter((m) => weaponsOf(m).some((w) => w.profiles[0].range !== 'melee' && !w.profiles[0].keywords.closeQuarters)).length
 
 const woundsOf = (s: GameState, f: PlayerId) => s.units.filter((u) => u.owner === f).reduce((n, u) => n + u.models.filter((m) => !m.destroyed).reduce((a, m) => a + m.wounds, 0), 0)
 const aliveUnits = (s: GameState, f: PlayerId) => s.units.filter((u) => u.owner === f && u.models.some((m) => !m.destroyed)).length
@@ -49,7 +63,14 @@ function lostModels(s: GameState, f: PlayerId, start: number) {
   return start - s.units.filter((u) => u.owner === f).reduce((n, u) => n + u.models.filter((m) => !m.destroyed).length, 0)
 }
 
-function battle(west: PlayerId, east: PlayerId, seed: number): Result {
+function battle(west: PlayerId, east: PlayerId, seed: number, old?: PlayerId): Result {
+  if (!old || !H2H) return play(west, east, seed)
+  const keep = { ...AI_WEIGHTS[old] }
+  Object.assign(AI_WEIGHTS[old], H2H)
+  try { return { ...play(west, east, seed), old } } finally { AI_WEIGHTS[old] = keep }
+}
+
+function play(west: PlayerId, east: PlayerId, seed: number): Result {
   const armies = POINTS ? { [west]: presetList(west, POINTS), [east]: presetList(east, POINTS) } : {}
   const board = POINTS && POINTS > 1000
     ? scenarioById('strike-force').build([west, east], armies, undefined, { mapId: 'hammerAnvil', layoutId: 'A' })
@@ -61,6 +82,7 @@ function battle(west: PlayerId, east: PlayerId, seed: number): Result {
   const w0 = { [west]: woundsOf(s, west), [east]: woundsOf(s, east) }
   const u0 = { [west]: aliveUnits(s, west), [east]: aliveUnits(s, east) }
   const uses: Record<string, number> = {}
+  const fired = { [west]: 0, [east]: 0 }, ranged = { [west]: 0, [east]: 0 }
   const bump = (k: string) => (uses[k] = (uses[k] ?? 0) + 1)
   let n = 0
   let seenDice = s.diceLog.at(-1)?.id ?? 0
@@ -72,6 +94,13 @@ function battle(west: PlayerId, east: PlayerId, seed: number): Result {
     if (d.cmd.type === 'callShadow') bump('Shadow in the Warp')
     if (d.cmd.type === 'callWaaagh') bump('Waaagh!')
     if (d.cmd.type === 'guide') bump('Guide')
+    if (d.cmd.type === 'shoot') {
+      const { unitId, targetId, ...opts } = d.cmd
+      const u = s.units.find((x) => x.id === unitId)!
+      fired[u.owner] += Math.min(rangedModels(u), shootPlan(s, u, s.units.find((x) => x.id === targetId)!, opts).firingModels.length)
+    }
+    if (d.cmd.type === 'endPhase' && s.phase === 'shooting')
+      for (const u of s.units) if (u.owner === s.activePlayer && (u.shot || !isEngaged(s, u))) ranged[u.owner] += rangedModels(u)
     s = apply(s, d.cmd, seededRoller(s.rng))
     for (const e of s.diceLog.filter((x) => x.id > seenDice)) {
       for (const [k, f] of ABILITY_EVENTS) if (f(e.title)) bump(k)
@@ -86,7 +115,7 @@ function battle(west: PlayerId, east: PlayerId, seed: number): Result {
     winner: s.winner, round: s.round, vp: { [west]: s.players[west].vp, [east]: s.players[east].vp }, first,
     lost: { [west]: lostModels(s, west, sw), [east]: lostModels(s, east, se) }, actions: n,
     taken: { [west]: w0[west] - woundsOf(s, west), [east]: w0[east] - woundsOf(s, east) }, wounds: w0,
-    alive: { [west]: aliveUnits(s, west), [east]: aliveUnits(s, east) }, units: u0, uses,
+    alive: { [west]: aliveUnits(s, west), [east]: aliveUnits(s, east) }, units: u0, uses, fired, ranged,
   }
 }
 
@@ -99,7 +128,7 @@ describe.skipIf(!process.env.BALANCE_SIM)('balance simulation', () => {
     const raw: { a: PlayerId; b: PlayerId; res: Result[] }[] = []
     const errors: string[] = []
     let pairNo = 0
-    const detail: Record<string, { games: number; dealt: number; taken: number; alive: number; units: number; vp: number; uses: Record<string, number> }> = {}
+    const detail: Record<string, { games: number; dealt: number; taken: number; alive: number; units: number; vp: number; fired: number; ranged: number; uses: Record<string, number> }> = {}
     for (let i = 0; i < FACTIONS.length; i++)
       for (let j = i + 1; j < FACTIONS.length; j++) {
         const a = FACTIONS[i], b = FACTIONS[j]
@@ -109,7 +138,7 @@ describe.skipIf(!process.env.BALANCE_SIM)('balance simulation', () => {
         for (const seed of SEEDS) {
           for (const [w, e] of [[a, b], [b, a]] as [PlayerId, PlayerId][]) {
             // an illegal AI command is a bug to report, not a reason to lose the other battles of this run
-            try { res.push(battle(w, e, seed)) } catch (err) { errors.push(`${w} (west) vs ${e}, seed ${seed}: ${(err as Error).message}`) }
+            for (const old of H2H ? [w, e] : [undefined]) try { res.push(battle(w, e, seed, old)) } catch (err) { errors.push(`${w} (west) vs ${e}, seed ${seed}: ${(err as Error).message}`) }
           }
         }
         raw.push({ a, b, res })
@@ -117,10 +146,10 @@ describe.skipIf(!process.env.BALANCE_SIM)('balance simulation', () => {
         const avg = (f: (r: Result) => number) => (res.reduce((x, r) => x + f(r), 0) / res.length).toFixed(1)
         rows.push(`| ${FACTION_NAME[a]} vs ${FACTION_NAME[b]} | ${wa} : ${wb} : ${res.length - wa - wb} | ${avg((r) => r.round)} | ${avg((r) => r.vp[a])} : ${avg((r) => r.vp[b])} | ${avg((r) => r.lost[a])} / ${avg((r) => r.lost[b])} |`)
         for (const f of [a, b]) {
-          const d = (detail[f] ??= { games: 0, dealt: 0, taken: 0, alive: 0, units: 0, vp: 0, uses: {} })
+          const d = (detail[f] ??= { games: 0, dealt: 0, taken: 0, alive: 0, units: 0, vp: 0, fired: 0, ranged: 0, uses: {} })
           const foe = f === a ? b : a
           for (const r of res) {
-            d.games++; d.dealt += r.taken[foe]; d.taken += r.taken[f]; d.alive += r.alive[f]; d.units += r.units[f]; d.vp += r.vp[f]
+            d.games++; d.dealt += r.taken[foe]; d.taken += r.taken[f]; d.alive += r.alive[f]; d.units += r.units[f]; d.vp += r.vp[f]; d.fired += r.fired[f]; d.ranged += r.ranged[f]
             for (const [k, v] of Object.entries(r.uses)) d.uses[`${f}:${k}`] = (d.uses[`${f}:${k}`] ?? 0) + v
           }
         }
@@ -131,12 +160,17 @@ describe.skipIf(!process.env.BALANCE_SIM)('balance simulation', () => {
       }
     console.log(['', '| Pairing | Wins (A : B : draws) | Avg end round | Avg VP (A : B) | Avg models lost (A / B) |', '|---|---|---|---|---|', ...rows].join('\n'))
     console.log(['', '| Army | Wins | Games | Win rate |', '|---|---|---|---|', ...FACTIONS.filter((f) => total[f].g).map((f) => `| ${FACTION_NAME[f]} | ${total[f].w} | ${total[f].g} | ${Math.round((100 * total[f].w) / total[f].g)}% |`)].join('\n'))
-    console.log(['', '| Army | Games | Wounds dealt / battle | Wounds taken / battle | Damage ratio | Units alive at end | Avg VP (≈ objective turns × 5) |', '|---|---|---|---|---|---|---|',
-      ...Object.entries(detail).map(([f, d]) => `| ${FACTION_NAME[f as PlayerId]} | ${d.games} | ${(d.dealt / d.games).toFixed(1)} | ${(d.taken / d.games).toFixed(1)} | ${(d.dealt / Math.max(1, d.taken)).toFixed(2)} | ${(d.alive / d.games).toFixed(1)} / ${(d.units / d.games).toFixed(1)} | ${(d.vp / d.games).toFixed(1)} |`)].join('\n'))
+    console.log(['', '| Army | Games | Wounds dealt / battle | Wounds taken / battle | Damage ratio | Units alive at end | Avg VP (≈ objective turns × 5) | Ranged models that fired |', '|---|---|---|---|---|---|---|---|',
+      ...Object.entries(detail).map(([f, d]) => `| ${FACTION_NAME[f as PlayerId]} | ${d.games} | ${(d.dealt / d.games).toFixed(1)} | ${(d.taken / d.games).toFixed(1)} | ${(d.dealt / Math.max(1, d.taken)).toFixed(2)} | ${(d.alive / d.games).toFixed(1)} / ${(d.units / d.games).toFixed(1)} | ${(d.vp / d.games).toFixed(1)} | ${d.ranged ? `${Math.round((100 * d.fired) / d.ranged)}%` : '—'} |`)].join('\n'))
     console.log(['', '| Event (battles of this army, any side: read by the owner of the ability) | Count | Per battle |', '|---|---|---|',
       ...Object.entries(detail).flatMap(([, d]) => Object.entries(d.uses).map(([k, v]) => `| ${k} | ${v} | ${(v / d.games).toFixed(2)} |`))].join('\n'))
     if (process.env.BALANCE_JSON) writeFileSync(process.env.BALANCE_JSON, JSON.stringify(raw))
     if (process.env.BALANCE_JSON) writeFileSync(process.env.BALANCE_JSON.replace(/\.json$/, '.errors.json'), JSON.stringify(errors))
+    if (H2H) {
+      const all = raw.flatMap((x) => x.res)
+      const won = all.filter((r) => r.winner !== 'draw' && r.winner !== r.old).length, lost = all.filter((r) => r.winner === r.old).length
+      console.log(`\nHead to head: the current AI won ${won}, the old one ${lost}, draws ${all.length - won - lost}.`)
+    }
     if (errors.length) console.log(['', 'Battles stopped by an illegal AI command:', ...errors.map((x) => `- ${x}`)].join('\n'))
     console.log(`\nGames: ${games}; the side that took the first turn won ${firstWins} (${Math.round((100 * firstWins) / games)}%); the west seat won ${westWins}.`)
   }, 36000000)
