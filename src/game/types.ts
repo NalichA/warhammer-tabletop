@@ -415,6 +415,9 @@ export interface UnitState {
   bloodshedUsed?: boolean
   /** Lord of Chaos: the battle round in which a Stratagem on this unit already cost 1 CP less */
   lordRound?: number
+  /** split fire: the weapons that have fired in this Shooting phase (`modelId|weaponId|slot`); the rest may still
+   * shoot at another target. Absent until the unit shoots; a unit with `shot` and without it is done shooting. */
+  fired?: string[]
   /** Suppression Volley (Strike Team): the T'au unit that suppressed this one (−1 to its hit rolls while that unit lives,
    * until the start of the T'au player's next turn) */
   suppressedBy?: string
@@ -733,6 +736,8 @@ export type Command =
       profiles?: Record<string, number>
       usePistols?: boolean
       useAmmoRunts?: boolean
+      /** split fire: only these weapons (weapon ids) shoot at this target; missing = every weapon that can */
+      weapons?: string[]
     }
   | { type: 'declareCharge'; unitId: string }
   | { type: 'chargeMove'; unitId: string; targetIds: string[] }

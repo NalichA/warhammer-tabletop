@@ -788,7 +788,14 @@ function ShootControls({ u }: { u: UnitState }) {
   const multi = [...new Map(alive(u).flatMap((m) => weaponsOf(m)).filter((w) => w.profiles.length > 1 && w.profiles[0].range !== 'melee').map((w) => [w.id, w])).values()]
   const opts = st.shotOptions
   const enemies = game.units.filter((e) => e.owner !== u.owner && !isDestroyed(e))
-  const advice = u.shot ? [] : shotAdvice(game, u, opts)
+  const advice = u.shot && !u.fired?.length ? [] : shotAdvice(game, u, opts)
+  // split fire: the weapon types that can still shoot (pistols have their own switch below)
+  const guns = [...new Map(alive(u).flatMap((m) => weaponsOf(m)).filter((w) => w.profiles[0].range !== 'melee' && !w.profiles[0].keywords.closeQuarters).map((w) => [w.id, w])).values()]
+  const fires = (id: string) => !opts.weapons || opts.weapons.includes(id)
+  const toggleGun = (id: string) => {
+    const next = guns.map((w) => w.id).filter((x) => (x === id ? !fires(x) : fires(x)))
+    st.setShotOptions({ weapons: next.length === guns.length ? undefined : next })
+  }
   return (
     <div className="flex flex-col gap-1">
       {multi.map((w) => (
@@ -799,6 +806,20 @@ function ShootControls({ u }: { u: UnitState }) {
           </select>
         </label>
       ))}
+      {guns.length > 1 && (
+        <fieldset className="rounded border border-stone-600 p-1 text-xs">
+          <legend className="px-1 text-stone-300">{tr('Weapons in this volley')}</legend>
+          {guns.map((w) => (
+            <label key={w.id} className="flex items-center gap-2">
+              <input type="checkbox" checked={fires(w.id)} onChange={() => toggleGun(w.id)} /> {w.name}
+            </label>
+          ))}
+          <p className="text-[11px] text-stone-400">{tr('Untick a weapon to keep it for another target: after this volley the unit can shoot again with what has not fired.')}</p>
+        </fieldset>
+      )}
+      {u.shot && !!u.fired?.length && enemies.some((e) => !shootPlan(game, u, e, opts).problem) && (
+        <p className="rounded border border-emerald-700 bg-emerald-950/40 p-1 text-[11px] text-emerald-200">{tr('Some weapons of “{name}” have not fired yet: pick another target for them. On the tabletop every target is declared before the first die is rolled.', { name: u.name })}</p>
+      )}
       <label className="flex items-center gap-2 text-xs">
         <input type="checkbox" checked={opts.usePistols} onChange={(e) => st.setShotOptions({ usePistols: e.target.checked })} /> {tr('Shoot pistols (Close-quarters)')}
       </label>
@@ -815,7 +836,7 @@ function ShootControls({ u }: { u: UnitState }) {
           <div key={e.id}>
             <ActionButton cmd={cmd} label={tr('{value}Shoot at “{name}”{value2}', { value: a?.best ? '★ ' : '', name: e.name, value2: plan.cover && !plan.problem ? tr(' (in cover)') : '' })} />
             {a && !a.problem && <TargetAdviceView a={a} all={advice} />}
-            {!plan.problem && !u.shot && <AttackPreview plan={plan} attacker={u} target={e} />}
+            {!plan.problem && <AttackPreview plan={plan} attacker={u} target={e} />}
           </div>
         )
       })}

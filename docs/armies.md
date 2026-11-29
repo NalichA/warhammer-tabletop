@@ -307,6 +307,8 @@ What the numbers say:
 - In 12 battles looked at model by model, the idle ones were out of range (about 12%, mostly in round 1), had no line of sight (about 9%), or belonged to a unit that shot a target they could not hit (about 6%: a unit shoots one target here).
 - An AI change that valued next turn's volley and added "firing position" goals was tried head to head (`BALANCE_H2H`) and rejected. Over 288 battles it lost 126 : 154 to the current AI, and fewer of its models fired (60% against 67%).
 
+**Split fire (2026-11-29).** A unit's weapons can now shoot at different targets, one volley after another (see [research.md](research.md)). Head to head over 288 battles, the tactical AI that splits its fire won 153 and the one that does not won 124, with 11 draws. 73% of its ranged models fired against 67%, and it dealt 75.5 wounds a battle against 71.6. The recorded AI-vs-AI games were re-recorded for it; the beginner AI plays the same games as before.
+
 Possible levers, deliberately not applied (they change the AI or the rules):
 - T’au and Chaos AI weights that value objectives more;
 - the missing reactions (Fade Back for the Aeldari, Photon Grenades for the T’au);

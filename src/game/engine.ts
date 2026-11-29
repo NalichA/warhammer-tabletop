@@ -244,6 +244,8 @@ export interface ShootPlan {
   firingModels: ModelState[]
   /** One Shot weapons that fire in this plan (`modelId:weaponId`) */
   oneShots: string[]
+  /** every weapon that fires in this plan (`modelId|weaponId|slot`): it cannot fire again in this phase */
+  fired: string[]
   hazardousModels: number
   skipped: string[]
   cover: boolean
@@ -273,9 +275,14 @@ export function shootPlan(
     assumeReach?: number
     /** Snap Shooting (Fire Overwatch): hits only on an unmodified 6, no modifiers or re-rolls */
     snap?: boolean
+    /** split fire: only these weapons (ids) shoot */
+    weapons?: string[]
   } = {},
 ): ShootPlan {
-  const plan: ShootPlan = { groups: [], firingModels: [], oneShots: [], hazardousModels: 0, skipped: [], cover: false, problem: null }
+  const plan: ShootPlan = { groups: [], firingModels: [], oneShots: [], fired: [], hazardousModels: 0, skipped: [], cover: false, problem: null }
+  // split fire: weapons that have already fired at another target in this phase stay silent
+  const firedBefore = new Set(opts.snap ? [] : unit.fired ?? [])
+  let leftover = false
   const engaged = isEngaged(s, unit)
   const advanced = unit.move === 'advance'
   const onslaught = inOnslaught(s, unit)
@@ -305,6 +312,7 @@ export function shootPlan(
   for (const m of alive(unit)) {
     // DS8 Support Turret: the Shas'ui fires it only if the unit Remained Stationary
     const ranged = [...weaponsOf(m), ...(m === alive(unit)[0] ? deck : [])].filter((w) => w.profiles[0].range !== 'melee' && (w.id !== 'supportTurret' || (unit.turretUp ?? (s.activePlayer === unit.owner && unit.move === 'none'))))
+    const slot = new Map(ranged.map((w, i) => [w, `${m.id}|${w.id}|${i}`]))
     const cq = ranged.filter((w) => w.profiles[0].keywords.closeQuarters)
     const main = ranged.filter((w) => !w.profiles[0].keywords.closeQuarters)
     // close-quarters shooting (10.06): MONSTER/VEHICLE may use any non-Blast ranged weapon
@@ -317,6 +325,14 @@ export function shootPlan(
       if (before > chosen.length) plan.skipped.push(tr('{name}: after an Advance only Assault weapons shoot.', { name: profileOf(m).name }))
     }
     chosen = chosen.filter((w) => !(w.profiles[0].keywords.oneShot && isSpent(unit, m, w)))
+    if (firedBefore.size) {
+      // a model that has fired its pistol does not fire its other guns as well, and the other way round (sidearms)
+      const usedCq = cq.some((w) => firedBefore.has(slot.get(w)!)), usedMain = main.some((w) => firedBefore.has(slot.get(w)!))
+      if (!(engaged && mv)) chosen = chosen.filter((w) => (w.profiles[0].keywords.closeQuarters ? !usedMain : !usedCq))
+      chosen = chosen.filter((w) => !firedBefore.has(slot.get(w)!))
+    }
+    if (opts.weapons) chosen = chosen.filter((w) => opts.weapons!.includes(w.id))
+    if (chosen.length) leftover = true
     if (lone && !loneReach(m)) {
       if (chosen.length) plan.skipped.push(tr('{name}: the target is a Lone Operative farther than {LONE_OPERATIVE_RANGE}″.', { name: profileOf(m).name, LONE_OPERATIVE_RANGE }))
       continue
@@ -346,6 +362,7 @@ export function shootPlan(
       fired = true
       if (p.keywords.hazardous || hasBuff(unit, 'daemonicOrdnance')) plan.hazardousModels++
       if (p.keywords.oneShot) plan.oneShots.push(spentKey(m, w))
+      plan.fired.push(slot.get(w)!)
       // Bladestorm (Dire Avengers): Sustained Hits 1 against a target within half range; such models form their own group
       const bladestorm = hasAbility(unit, 'bladestorm') && withinRange(d, range / 2)
       // Blitzing Firepower (within 12″) and Conquering Tyrant (within half range) depend on this model's distance
@@ -383,6 +400,7 @@ export function shootPlan(
     if (fired) plan.firingModels.push(m)
   }
 
+  if (!leftover && firedBefore.size) return { ...plan, problem: tr('Every weapon of the unit that could shoot has already fired in this phase.') }
   if (!anyVisible) return { ...plan, problem: tr('The target is not visible: cover blocks the line of sight.') }
   if (byKey.size === 0)
     return { ...plan, problem: plan.skipped.length && closest < Infinity ? tr('No weapon can shoot: the nearest visible target model is at {fmt}". {item}', { fmt: fmt(closest), item: plan.skipped[0] }) : tr('No suitable weapon.') }
@@ -748,7 +766,8 @@ export function validate(s: GameState, cmd: Command): Validation {
     case 'shoot': {
       if (s.phase !== 'shooting') return fail(tr('You can only shoot in the Shooting phase.'))
       if (unit.action) return fail(tr('The unit is performing a mission action and does not shoot this turn.'))
-      if (unit.shot) return fail(tr('The unit has already shot in this phase.'))
+      // split fire: a unit that has shot may shoot another target with the weapons that have not fired yet
+      if (unit.shot && !unit.fired?.length) return fail(tr('The unit has already shot in this phase.'))
       if (unit.move === 'fallBack' && !canActAfterFallBack(s, unit) && !hasAbility(unit, 'warConstruct') && !hasAbility(unit, 'elevatedStrider') && !hasAbility(unit, 'battlesuitSupport')) return fail(tr('The unit fell back (Fall Back) this turn and cannot shoot.'))
       const target = findUnit(s, cmd.targetId)
       if (!target || isDestroyed(target) || target.owner === unit.owner) return fail(tr('Invalid target.'))
@@ -952,6 +971,7 @@ function resetTurnFlags(s: GameState) {
     u.advanceRoll = null
     u.advanceRerolled = false
     u.shot = false
+    if (u.fired) delete u.fired
     u.chargeDeclared = false
     u.charged = false
     u.fought = false
@@ -1968,10 +1988,11 @@ export function stratagemActions(s: GameState, unitId: string): ActionInfo[] {
 
 
 /** Resolve a unit's shooting at a target: the Shooting phase, or Snap Shooting (Fire Overwatch) when `snap`. */
-function resolveShooting(s: GameState, u: UnitState, t: UnitState, opts: { profiles?: Record<string, number>; usePistols?: boolean; useAmmoRunts?: boolean }, r: Roller, snap = false, reroll?: RerollHook) {
+function resolveShooting(s: GameState, u: UnitState, t: UnitState, opts: { profiles?: Record<string, number>; usePistols?: boolean; useAmmoRunts?: boolean; weapons?: string[] }, r: Roller, snap = false, reroll?: RerollHook) {
   const before = aliveIds(s)
   const plan = shootPlan(s, u, t, { ...opts, snap })
   u.shot = true
+  if (!snap) u.fired = [...(u.fired ?? []), ...plan.fired]
   if (plan.oneShots.length) u.spent = [...(u.spent ?? []), ...plan.oneShots]
   if (opts.useAmmoRunts && hasAbility(u, 'ammoRunts') && !u.ammoRuntsUsed) u.ammoRuntsUsed = true
   addLog(s, tr('{name} {value} unit “{name2}”{value2}.', { name: u.name, value: snap ? tr('fires overwatch at') : tr('shoots at'), name2: t.name, value2: plan.cover ? tr(' (target in cover: skill −1)') : '' }), 'minimal')
