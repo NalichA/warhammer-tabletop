@@ -15,7 +15,7 @@ export const TAU_WARGEAR: Record<string, WargearSpec> = {
     opt('commanderEnforcerCloudspear', tr('Airbursting fragmentation projector, plasma rifle, gun drone, marker drone (Combat Patrol)')),
     opt('commanderEnforcer', tr('Burst cannon')),
     opt('commanderEnforcerFusion', tr('Two fusion blasters, plasma rifle, shield generator (4+ invulnerable), two shield drones (+2 wounds)')),
-    opt('commanderEnforcerMissiles', tr('Burst cannon, three missile pods, shield generator (4+ invulnerable)')),
+    opt('commanderEnforcerMissiles', tr('Burst cannon, three missile pods')),
   ),
   commanderColdstar: single(
     opt('commanderColdstarMarker', tr('High-output burst cannon, missile pod, gun drone, marker drone')),

@@ -15,6 +15,7 @@ import { EXPLOSIVES_DICE, STRATAGEMS } from '../rules/stratagems'
 import { aiArrivalTarget, arrivalSpot, canDeepStrike, reservesOf } from '../rules/reserves'
 import { disembarkSpot, embarkedOf } from '../rules/transports'
 import { blessingOptions } from '../rules/enginseer'
+import { AMBUSH_RANGE, observedBy } from '../rules/tau'
 import { aiDiscards, SECONDARY, secondaryGoals } from '../rules/secondaries'
 import { inTerritory, MISSION_ACTION, objectiveWorth, PRIMARY, SABOTAGE_TERRITORY_BONUS } from '../rules/missions'
 import { reactionAdvice } from '../reactionAdvice'
@@ -657,7 +658,9 @@ export function decide(s: GameState, level: AiLevel = 'standard'): AiDecision | 
             : tr('{fac}: “{name}” starts the mission action “{action}” at objective {obj} (≈ {vp} VP at the end of the turn).', { fac, name: u.name, action: action.name, obj: tr('O{value}', { value: action.n }), vp: action.vp }) }
         // an army's shooting Stratagem on a volley worth it, keeping 1 CP in reserve
         if (best && level !== 'beginner' && best.dmg >= 2.5 && s.players[me].cp >= 2) {
+          const aim = best.cmd.type === 'shoot' ? s.units.find((x) => x.id === (best!.cmd as Extract<Command, { type: 'shoot' }>).targetId) : undefined
           for (const id of SHOOTING_BUFFS) {
+            if (aim && !buffHelps(s, u, id, aim)) continue
             const buff: Command = { type: 'stratagem', id, unitId: u.id }
             if (validate(s, buff).ok) return { cmd: buff, explanation: tr('{fac}: Stratagem “{name}” for “{name2}” before the volley at “{target}”.', { fac, name: STRATAGEMS[id].name, name2: u.name, target: best.target }) }
           }
@@ -752,6 +755,14 @@ export function decide(s: GameState, level: AiLevel = 'standard'): AiDecision | 
       return null
     }
   }
+}
+
+/** Kauyon Stratagems do something only against some targets: Point-Blank Ambush within 9″, Coordinate to Engage against
+ * the unit's own Spotted unit (and Pathfinders have that bonus already: Target Uploaded). */
+function buffHelps(s: GameState, u: UnitState, id: StratagemId, t: UnitState): boolean {
+  if (id === 'pointBlankAmbush') return unitDistance(u, t) <= AMBUSH_RANGE + EPS
+  if (id === 'coordinateToEngage') return observedBy(s, u) === t.id && !hasAbility(u, 'targetUploaded')
+  return true
 }
 
 /** Dark Pact for a unit that can take the risk (at least 4 wounds left, or a vehicle): Lethal Hits against tough targets,

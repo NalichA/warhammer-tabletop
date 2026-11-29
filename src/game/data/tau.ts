@@ -93,7 +93,7 @@ export const TAU_PROFILES: Record<string, ModelProfile> = {
   commanderEnforcer: { id: 'commanderEnforcer', name: tr('Commander in Enforcer Battlesuit'), ...enforcer, weapons: ['cmdBurstCannon', 'cmdFists'] },
   commanderEnforcerCloudspear: { id: 'commanderEnforcerCloudspear', name: tr('Commander in Enforcer Battlesuit'), ...enforcer, wargear: ['markerDrone'], weapons: ['cmdAfp', 'cmdPlasmaRifle', 'gunDrone', 'cmdFists'] },
   commanderEnforcerFusion: { id: 'commanderEnforcerFusion', name: tr('Commander in Enforcer Battlesuit'), ...enforcer, invuln: SHIELD_GEN, w: 8, weapons: [pair('cmdFusionBlaster'), 'cmdPlasmaRifle', 'cmdFists'] },
-  commanderEnforcerMissiles: { id: 'commanderEnforcerMissiles', name: tr('Commander in Enforcer Battlesuit'), ...enforcer, invuln: SHIELD_GEN, weapons: ['cmdBurstCannon', pair('cmdMissilePod', 3), 'cmdFists'] },
+  commanderEnforcerMissiles: { id: 'commanderEnforcerMissiles', name: tr('Commander in Enforcer Battlesuit'), ...enforcer, weapons: ['cmdBurstCannon', pair('cmdMissilePod', 3), 'cmdFists'] },
   commanderColdstar: { id: 'commanderColdstar', name: tr('Commander in Coldstar Battlesuit'), ...coldstar, weapons: ['cmdHoBurstCannon', 'cmdFists'] },
   commanderColdstarMarker: { id: 'commanderColdstarMarker', name: tr('Commander in Coldstar Battlesuit'), ...coldstar, wargear: ['markerDrone'], weapons: ['cmdHoBurstCannon', 'cmdMissilePod', 'gunDrone', 'cmdFists'] },
   commanderColdstarFusion: { id: 'commanderColdstarFusion', name: tr('Commander in Coldstar Battlesuit'), ...coldstar, invuln: SHIELD_GEN, weapons: ['cmdHoBurstCannon', pair('cmdFusionBlaster'), 'cmdFists'] },

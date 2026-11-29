@@ -85,9 +85,14 @@ export function tauShooting(s: GameState, unit: UnitState, target: UnitState, g:
     ctx.skillWorsen -= 1
     ctx.skillNote = [ctx.skillNote, why].filter(Boolean).join(', ')
   }
+  // the cover penalty is the only positive skillWorsen of a T'au ranged attack at this point; it is tracked apart from
+  // the BS bonuses below, which would otherwise hide it (BS +1 and Ignores Cover both apply)
+  let covered = ctx.skillWorsen > 0
   const noCover = (why: string) => {
-    // the cover penalty is the only positive skillWorsen of a ranged attack here
-    if (ctx.skillWorsen > 0) { ctx.skillWorsen -= 1; g.notes.push(why) }
+    if (!covered) return
+    covered = false
+    ctx.skillWorsen -= 1
+    g.notes.push(why)
   }
   const hunter = patientHunter(s, unit.owner)
   // Volley Fire (Cadre Fireblade): +1 attack for every ranged weapon of the unit it leads
@@ -103,9 +108,9 @@ export function tauShooting(s: GameState, unit: UnitState, target: UnitState, g:
       ctx.rerollWounds ??= 'ones'
       g.notes.push(tr('Forward Observers: re-roll 1s'))
     }
-    if (hunter && (ctx.hitMod < 0 || ctx.skillWorsen > 0)) {
+    if (hunter && (ctx.hitMod < 0 || covered)) {
       if (ctx.hitMod < 0) ctx.hitMod = 0
-      if (ctx.skillWorsen > 0) ctx.skillWorsen = 0
+      if (covered) { covered = false; ctx.skillWorsen -= 1 }
       g.notes.push(tr('Patient Hunter: penalties ignored'))
     }
   } else if (observedBy(s, unit) === target.id) {
