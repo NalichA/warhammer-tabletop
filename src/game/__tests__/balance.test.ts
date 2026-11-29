@@ -10,7 +10,7 @@
 import { writeFileSync } from 'node:fs'
 import { describe, it } from 'vitest'
 import { presetList, type PointsLimit } from '../army/armyList'
-import { decide } from '../ai/ai'
+import { AI_STYLE, AI_WEIGHTS, decide } from '../ai/ai'
 import { seededRoller } from '../dice/dice'
 import { apply, startGame } from '../engine'
 import { FACTION_NAME } from '../data/datasheets'
@@ -20,6 +20,10 @@ import { FACTIONS, type GameState, type PlayerId } from '../types'
 const SEEDS = (process.env.BALANCE_SEEDS ?? '1,2,3,4').split(',').map(Number)
 const POINTS = process.env.BALANCE_POINTS ? (Number(process.env.BALANCE_POINTS) as PointsLimit) : null
 const SHARD = (process.env.BALANCE_SHARD ?? '1/1').split('/').map(Number)
+// experiments: BALANCE_WEIGHTS='{"tau_empire":{"objective":1.4}}' and BALANCE_STYLE='{"tau_empire":{"retreats":false}}' override
+// the AI of this run only
+for (const [f, w] of Object.entries(JSON.parse(process.env.BALANCE_WEIGHTS ?? '{}'))) Object.assign(AI_WEIGHTS[f as PlayerId], w)
+for (const [f, w] of Object.entries(JSON.parse(process.env.BALANCE_STYLE ?? '{}'))) Object.assign(AI_STYLE[f as PlayerId], w)
 
 interface Result {
   winner: PlayerId | 'draw'; round: number; vp: Record<string, number>; first: PlayerId; lost: Record<string, number>; actions: number
@@ -99,7 +103,7 @@ describe.skipIf(!process.env.BALANCE_SIM)('balance simulation', () => {
     for (let i = 0; i < FACTIONS.length; i++)
       for (let j = i + 1; j < FACTIONS.length; j++) {
         const a = FACTIONS[i], b = FACTIONS[j]
-        if (only && a !== only && b !== only) continue
+        if (only && !only.split(',').includes(a) && !only.split(',').includes(b)) continue
         if (pairNo++ % SHARD[1] !== SHARD[0] - 1) continue
         const res: Result[] = []
         for (const seed of SEEDS) {
