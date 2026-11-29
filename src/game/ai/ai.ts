@@ -42,6 +42,9 @@ export interface AiWeights {
   positioning: number
   /** Tyranids: value of keeping a non-Synapse unit inside Synapse Range */
   synapse?: number
+  /** split fire (default on; 0 = one volley per unit, as before it existed): the tactical AI shoots what is left at
+   * another target, and holds back weapons that do much better elsewhere */
+  splitFire?: number
 }
 
 export const AI_WEIGHTS: Record<PlayerId, AiWeights> = {
@@ -621,8 +624,10 @@ export function decide(s: GameState, level: AiLevel = 'standard'): AiDecision | 
     case 'shooting': {
       // Driven from Cover (Infernus) shoots first, so the rest of the army fires at a target without cover
       const order = [...mine].sort((a, b) => Number(hasAbility(b, 'drivenFromCover')) - Number(hasAbility(a, 'drivenFromCover')))
+      const split = level !== 'beginner' && (AI_WEIGHTS[me].splitFire ?? 1) > 0
       for (const u of order) {
-        if (u.shot) continue
+        // split fire: a unit that has shot goes on with the weapons that have not fired yet
+        if (u.shot && !(split && u.fired?.length)) continue
         // Neutronium Cascade Mine (Venatari, once per battle): the biggest enemy within 3″
         const mine3 = enemiesOf(s, u)
           .map((e) => ({ e, cmd: { type: 'stratagem', id: 'cascadeMine', unitId: u.id, targetId: e.id } as Command }))
@@ -687,8 +692,11 @@ export function decide(s: GameState, level: AiLevel = 'standard'): AiDecision | 
           const ord: Command = { type: 'stratagem', id: 'daemonicOrdnance', unitId: u.id }
           if (isMV(t) && validate(s, ord).ok) return { cmd: ord, explanation: tr('{fac}: “{name}” fires Daemonic Ordnance at “{target}”.', { fac, name: u.name, target: best.target }) }
         }
-        if (best && best.dmg > 0.05)
+        if (best && best.dmg > 0.05) {
+          const part = split && !u.shot && best.cmd.type === 'shoot' ? heldBack(s, u, best.cmd) : null
+          if (part) return { cmd: part, explanation: tr('{fac}: unit “{name}” shoots at “{target}” with part of its weapons — the rest do better against another target.', { fac, name: u.name, target: best.target }) }
           return { cmd: best.cmd, explanation: tr('{fac}: unit “{name}” shoots at “{target}” (expected damage ≈ {fmt}).', { fac, name: u.name, target: best.target, fmt: fmt(best.dmg) }) }
+        }
       }
       return end(tr('{fac}: no more suitable shooting targets.', { fac }))
     }
@@ -763,6 +771,22 @@ function buffHelps(s: GameState, u: UnitState, id: StratagemId, t: UnitState): b
   if (id === 'pointBlankAmbush') return unitDistance(u, t) <= AMBUSH_RANGE + EPS
   if (id === 'coordinateToEngage') return observedBy(s, u) === t.id && !hasAbility(u, 'targetUploaded')
   return true
+}
+
+/** Split fire: the volley `cmd` without the weapon types that deal clearly more damage to another enemy unit (they fire
+ * at it in the unit's next volley); null when every weapon is best used on this target. */
+function heldBack(s: GameState, u: UnitState, cmd: Extract<Command, { type: 'shoot' }>): Command | null {
+  const { unitId: _u, targetId, type: _t, ...opts } = cmd
+  const t = s.units.find((x) => x.id === targetId)!
+  const ids = [...new Set(shootPlan(s, u, t, opts).fired.map((k) => k.split('|')[1]))]
+  if (ids.length < 2) return null
+  const others = enemiesOf(s, u).filter((e) => e.id !== t.id)
+  const keep = ids.filter((id) => {
+    const here = shootValue(s, u, t, { ...opts, weapons: [id] }).dmg
+    const there = Math.max(0, ...others.map((e) => shootValue(s, u, e, { ...opts, weapons: [id] }).dmg))
+    return there <= here * 1.5 + 0.3
+  })
+  return keep.length && keep.length < ids.length ? { ...cmd, weapons: keep } : null
 }
 
 /** Dark Pact for a unit that can take the risk (at least 4 wounds left, or a vehicle): Lethal Hits against tough targets,

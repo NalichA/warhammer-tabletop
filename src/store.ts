@@ -146,7 +146,8 @@ interface Store {
   layout: Layout
   /** terrain piece being edited during setup */
   selectedTerrainId: string | null
-  shotOptions: { profiles: Record<string, number>; usePistols: boolean; useAmmoRunts: boolean }
+  /** `weapons`: split fire, the weapon types that shoot in the next volley (absent = all of them) */
+  shotOptions: { profiles: Record<string, number>; usePistols: boolean; useAmmoRunts: boolean; weapons?: string[] }
   /** FLY / Swift as the Wind toggles for the move being planned */
   moveOptions: MoveOptions
   /** user photos per model profile (data URLs), kept only in this browser */
@@ -655,6 +656,8 @@ export const useStore = create<Store>((set, get) => {
     const me = localPlayerOf(m)
     if (!me) return false
     const env = nextEnvelope(m, me.playerId, cmd)
+    // split fire: the choice of weapons was for this volley only
+    if (cmd.type === 'shoot' && get().shotOptions.weapons) set({ shotOptions: { ...get().shotOptions, weapons: undefined } })
     const shared = get().shared
     // a guest never applies anything: the host decides, the accepted action comes back
     if (shared?.role === 'guest') return !!shared.send && shared.send(env)

@@ -100,6 +100,7 @@ The full list, with what is exact and what is approximated, is in [docs/research
   - Movement limits: M, board edges, base overlap, enemy bases, engagement range, coherency.
 - Shooting with line of sight, range measured base edge to base edge, and cover (−1 BS).
 - Weapon keywords: Rapid Fire, Heavy, Assault, Close-quarters, Blast, Lethal Hits, Hazardous, plus wound allocation rules.
+- Split fire: the weapons of a unit can shoot at different targets, one volley after another (see [docs/research.md](docs/research.md)).
 - Charge: 2D6 roll, then target selection; Fights First; pile-in; alternating fight order; consolidation.
 - Unit abilities: Bolter Discipline, Tactical Precision, Ammo Runts, Tide of Muscle, Waaagh! War Cry.
 - Nine armies with their army rules: Tyranid Synapse and Shadow in the Warp, Necron Reanimation Protocols, Aeldari Battle Focus (Swift as the Wind) and Guide, Adeptus Mechanicus Doctrina Imperatives (Protector / Conqueror), Adeptus Custodes Martial Ka'tah and Aegis of the Emperor, Chaos Space Marine Dark Pacts, T’au For the Greater Good, plus the datasheet abilities and weapon keywords they need (Twin-linked, Extra Attacks, Devastating Wounds, Sustained Hits, Anti-X, Psychic, One Shot, FLY, Feel No Pain, Ignores Cover, Stealth). Details and the explicit list of what is not implemented: [docs/armies.md](docs/armies.md).
