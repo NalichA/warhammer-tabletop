@@ -5,6 +5,8 @@
 // BALANCE_POINTS=1000 plays the presets of that limit on both sides (points-matched) instead of the Combat Patrol rosters
 // (lists over 1000 points play on the 44″×60″ board). BALANCE_SHARD=2/4 plays every 4th pairing starting with the 2nd,
 // so several processes can share the work; BALANCE_JSON=path also writes the raw results there.
+// The army table has "Ranged models that fired": over the army's own Shooting phases, the share of its models with a
+// ranged weapon (pistols aside) that fired. BALANCE_H2H compares two sets of AI weights directly (see below).
 // Results are summarised in docs/armies.md; re-run after any rules, datasheet or AI change.
 
 import { writeFileSync } from 'node:fs'
@@ -126,7 +128,7 @@ describe.skipIf(!process.env.BALANCE_SIM)('balance simulation', () => {
     const raw: { a: PlayerId; b: PlayerId; res: Result[] }[] = []
     const errors: string[] = []
     let pairNo = 0
-    const detail: Record<string, { games: number; dealt: number; taken: number; alive: number; units: number; vp: number; uses: Record<string, number> }> = {}
+    const detail: Record<string, { games: number; dealt: number; taken: number; alive: number; units: number; vp: number; fired: number; ranged: number; uses: Record<string, number> }> = {}
     for (let i = 0; i < FACTIONS.length; i++)
       for (let j = i + 1; j < FACTIONS.length; j++) {
         const a = FACTIONS[i], b = FACTIONS[j]
@@ -144,10 +146,10 @@ describe.skipIf(!process.env.BALANCE_SIM)('balance simulation', () => {
         const avg = (f: (r: Result) => number) => (res.reduce((x, r) => x + f(r), 0) / res.length).toFixed(1)
         rows.push(`| ${FACTION_NAME[a]} vs ${FACTION_NAME[b]} | ${wa} : ${wb} : ${res.length - wa - wb} | ${avg((r) => r.round)} | ${avg((r) => r.vp[a])} : ${avg((r) => r.vp[b])} | ${avg((r) => r.lost[a])} / ${avg((r) => r.lost[b])} |`)
         for (const f of [a, b]) {
-          const d = (detail[f] ??= { games: 0, dealt: 0, taken: 0, alive: 0, units: 0, vp: 0, uses: {} })
+          const d = (detail[f] ??= { games: 0, dealt: 0, taken: 0, alive: 0, units: 0, vp: 0, fired: 0, ranged: 0, uses: {} })
           const foe = f === a ? b : a
           for (const r of res) {
-            d.games++; d.dealt += r.taken[foe]; d.taken += r.taken[f]; d.alive += r.alive[f]; d.units += r.units[f]; d.vp += r.vp[f]
+            d.games++; d.dealt += r.taken[foe]; d.taken += r.taken[f]; d.alive += r.alive[f]; d.units += r.units[f]; d.vp += r.vp[f]; d.fired += r.fired[f]; d.ranged += r.ranged[f]
             for (const [k, v] of Object.entries(r.uses)) d.uses[`${f}:${k}`] = (d.uses[`${f}:${k}`] ?? 0) + v
           }
         }
@@ -158,8 +160,8 @@ describe.skipIf(!process.env.BALANCE_SIM)('balance simulation', () => {
       }
     console.log(['', '| Pairing | Wins (A : B : draws) | Avg end round | Avg VP (A : B) | Avg models lost (A / B) |', '|---|---|---|---|---|', ...rows].join('\n'))
     console.log(['', '| Army | Wins | Games | Win rate |', '|---|---|---|---|', ...FACTIONS.filter((f) => total[f].g).map((f) => `| ${FACTION_NAME[f]} | ${total[f].w} | ${total[f].g} | ${Math.round((100 * total[f].w) / total[f].g)}% |`)].join('\n'))
-    console.log(['', '| Army | Games | Wounds dealt / battle | Wounds taken / battle | Damage ratio | Units alive at end | Avg VP (≈ objective turns × 5) |', '|---|---|---|---|---|---|---|',
-      ...Object.entries(detail).map(([f, d]) => `| ${FACTION_NAME[f as PlayerId]} | ${d.games} | ${(d.dealt / d.games).toFixed(1)} | ${(d.taken / d.games).toFixed(1)} | ${(d.dealt / Math.max(1, d.taken)).toFixed(2)} | ${(d.alive / d.games).toFixed(1)} / ${(d.units / d.games).toFixed(1)} | ${(d.vp / d.games).toFixed(1)} |`)].join('\n'))
+    console.log(['', '| Army | Games | Wounds dealt / battle | Wounds taken / battle | Damage ratio | Units alive at end | Avg VP (≈ objective turns × 5) | Ranged models that fired |', '|---|---|---|---|---|---|---|---|',
+      ...Object.entries(detail).map(([f, d]) => `| ${FACTION_NAME[f as PlayerId]} | ${d.games} | ${(d.dealt / d.games).toFixed(1)} | ${(d.taken / d.games).toFixed(1)} | ${(d.dealt / Math.max(1, d.taken)).toFixed(2)} | ${(d.alive / d.games).toFixed(1)} / ${(d.units / d.games).toFixed(1)} | ${(d.vp / d.games).toFixed(1)} | ${d.ranged ? `${Math.round((100 * d.fired) / d.ranged)}%` : '—'} |`)].join('\n'))
     console.log(['', '| Event (battles of this army, any side: read by the owner of the ability) | Count | Per battle |', '|---|---|---|',
       ...Object.entries(detail).flatMap(([, d]) => Object.entries(d.uses).map(([k, v]) => `| ${k} | ${v} | ${(v / d.games).toFixed(2)} |`))].join('\n'))
     if (process.env.BALANCE_JSON) writeFileSync(process.env.BALANCE_JSON, JSON.stringify(raw))

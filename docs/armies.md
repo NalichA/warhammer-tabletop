@@ -303,6 +303,10 @@ What the numbers say:
 - **Checked again on seeds 5–8** (the presets had been chosen and measured on seeds 1–4): the T’au win 27% with the old preset and 41% with the new one, Chaos 28% and 39%. Over both sets of seeds that is 28% → 45% for the T’au and 29% → 41% for Chaos, about 128 battles each. Chaos still lose every battle to the Space Marines on seeds 5–8 (0–8 with either preset).
 - These runs also found an AI bug (Swift as the Wind) and an engine bug (a failed Dark Pact could stall the Fight phase). Both are fixed.
 
+**How much of an army shoots (2026-11-29).** The simulation now counts the ranged models that fire in their army's own Shooting phases. Over all 36 pairings (144 battles, seeds 1–2) it is 68%: from 57% for the Orks and 59% for the Aeldari to 89% for the Custodes.
+- In 12 battles looked at model by model, the idle ones were out of range (about 12%, mostly in round 1), had no line of sight (about 9%), or belonged to a unit that shot a target they could not hit (about 6%: a unit shoots one target here).
+- An AI change that valued next turn's volley and added "firing position" goals was tried head to head (`BALANCE_H2H`) and rejected. Over 288 battles it lost 126 : 154 to the current AI, and fewer of its models fired (60% against 67%).
+
 Possible levers, deliberately not applied (they change the AI or the rules):
 - T’au and Chaos AI weights that value objectives more;
 - the missing reactions (Fade Back for the Aeldari, Photon Grenades for the T’au);
