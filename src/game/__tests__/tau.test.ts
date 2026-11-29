@@ -3,7 +3,8 @@ import { composeUnit, listPoints, presetList } from '../army/armyList'
 import { seededRoller } from '../dice/dice'
 import { apply, maxMove, meleeSetup, shootPlan, stratagemActions, validate } from '../engine'
 import { alive, newUnit } from '../gameState'
-import { WEAPONS } from '../data/datasheets'
+import { PROFILES, WEAPONS } from '../data/datasheets'
+import { decide } from '../ai/ai'
 import type { Command, GameState, Vec } from '../types'
 import { battle, column, place } from './helpers'
 import { tr } from '../../i18n/index'
@@ -165,5 +166,67 @@ describe('T’au Empire: Kauyon and abilities', () => {
     expect(gun.profile.keywords.devastatingWounds).toBe(true)
     expect(validate(after, cmd).ok).toBe(false)
     expect(alive(r2)).toHaveLength(1)
+  })
+})
+
+describe('T’au Empire: audit fixes', () => {
+  /** Breachers and Pathfinders facing Intercessors that have the Benefit of Cover (Smokescreen). */
+  function covered() {
+    const { s, find, foe } = setup('shooting')
+    const pf = find('pathfinderTeam'), br = find('breacherTeam'), target = foe('intercessors')
+    place(s, pf.id, column(10, 4, 10, 1.2))
+    place(s, br.id, column(14, 4, 10, 1.2))
+    place(s, target.id, column(20, 6, 5, 1.3))
+    target.phaseBuffs = ['smokescreen']
+    const group = (st: GameState, shooter: string) => shootPlan(st, st.units.find((u) => u.id === shooter)!, st.units.find((u) => u.id === target.id)!).groups[0]
+    return { s, pf, br, target, group }
+  }
+
+  it('a Guided unit gets BS +1 and Ignores Cover after a MARKERLIGHT Observer: both, not one of them', () => {
+    const { s, pf, br, target, group } = covered()
+    expect(group(s, br.id).ctx.skillWorsen).toBe(1) // cover, nobody observes
+    const after = apply(s, spot(s, pf.id, target.id), seededRoller(1))
+    const g = group(after, br.id)
+    expect(g.ctx.skillWorsen).toBe(-1)
+    expect(g.notes).toContain(tr('Markerlight: ignores cover'))
+  })
+
+  it('Target Uploaded: the Pathfinders’ own attacks at their Spotted unit ignore cover too', () => {
+    const { s, pf, target, group } = covered()
+    const after = apply(s, spot(s, pf.id, target.id), seededRoller(1))
+    const g = group(after, pf.id)
+    expect(g.ctx.skillWorsen).toBe(-1)
+    expect(g.notes).toContain(tr('Target Uploaded: ignores cover'))
+  })
+
+  it('the AI does not spend Point-Blank Ambush on a volley at a target farther than 9″', () => {
+    const { s, find, foe } = setup('shooting')
+    s.round = 3
+    s.players.tau_empire.cp = 3
+    const pf = find('pathfinderTeam'), near = foe('redemptor'), far = foe('intercessors')
+    for (const u of s.units) if (![pf.id, near.id, far.id].includes(u.id)) for (const m of u.models) m.destroyed = true
+    place(s, pf.id, column(10, 4, 10, 1.2))
+    place(s, near.id, [{ x: 10, y: 22 }]) // within 9″ of the last Pathfinder: the Stratagem is allowed
+    place(s, far.id, column(28, 6, 5, 1.3))
+    expect(validate(s, { type: 'stratagem', id: 'pointBlankAmbush', unitId: pf.id })).toEqual({ ok: true })
+    const d = decide(s, 'standard')!
+    if (d.cmd.type === 'shoot' && d.cmd.targetId === far.id) return // shoots the far target without the Stratagem
+    expect(d.cmd.type === 'stratagem' && d.cmd.id === 'pointBlankAmbush').toBe(false)
+  })
+
+  it('a Ghostkeel far away: the refusal names Lone Operative, not a friendly vehicle', () => {
+    const { s, foe } = setup('shooting')
+    s.activePlayer = 'marines'
+    const gk = add(s, 'gk', 'ghostkeel', 1, [{ x: 10, y: 10 }])
+    const shooter = foe('intercessors')
+    place(s, shooter.id, column(30, 10, 5, 1.3))
+    expect(validate(s, { type: 'shoot', unitId: shooter.id, targetId: gk.id })).toEqual({ ok: false, reason: tr('Lone Operative: “{name}” can be shot only from within {LONE_OPERATIVE_RANGE}″.', { name: gk.name, LONE_OPERATIVE_RANGE: 12 }) })
+  })
+
+  it('the Enforcer loadouts keep to the datasheet: the burst cannon slot and at most three more items', () => {
+    // a shield generator is an item too (4+ invulnerable save); a doubled or tripled weapon counts as that many items
+    const items = (id: string) => PROFILES[id].weapons.filter((w) => !['cmdFists', 'gunDrone'].includes(w)).reduce((n, w) => n + Number(/X(\d)$/.exec(w)?.[1] ?? 1), 0) + (PROFILES[id].invuln ? 1 : 0)
+    for (const id of ['commanderEnforcer', 'commanderEnforcerCloudspear', 'commanderEnforcerFusion', 'commanderEnforcerMissiles', 'commanderColdstar', 'commanderColdstarMarker', 'commanderColdstarFusion'])
+      expect(items(id), id).toBeLessThanOrEqual(4)
   })
 })

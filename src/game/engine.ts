@@ -294,6 +294,8 @@ export function shootPlan(
   if (lone && !alive(unit).some(loneReach))
     return { ...plan, problem: cawlLoneOperative(s, target)
       ? tr('Lone Operative: “{name}” stands next to friendly units and can be shot only from within {LONE_OPERATIVE_RANGE}″.', { name: target.name, LONE_OPERATIVE_RANGE })
+      : hasAbility(target, 'loneOperative')
+      ? tr('Lone Operative: “{name}” can be shot only from within {LONE_OPERATIVE_RANGE}″.', { name: target.name, LONE_OPERATIVE_RANGE })
       : tr('Lone Operative: “{name}” stands next to a friendly vehicle and can be shot only from within {LONE_OPERATIVE_RANGE}″.', { name: target.name, LONE_OPERATIVE_RANGE }) }
 
   const byKey = new Map<string, AttackGroup & { ctx: AttackContext }>()

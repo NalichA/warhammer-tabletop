@@ -300,6 +300,7 @@ What the numbers say:
   - Six Chaos battles against the Space Marines, unit by unit, showed why. The Marines' Redemptor and Hellblasters deal 60–90 wounds a battle. The Chaos preset had no heavy guns of that kind: its Cultists and Possessed (180 points) did almost nothing.
   - The Legionaries shot in only one to four of five rounds, standing 16–26″ from the enemy in the first rounds. The Intercessors do the same, so this is the AI, not the army: it rarely walks line infantry into its weapons' range.
 - **The AI weights were left as they were:** no weight change moved either army beyond the noise.
+- **Checked again on seeds 5–8** (the presets had been chosen and measured on seeds 1–4): the T’au win 27% with the old preset and 41% with the new one, Chaos 28% and 39%. Over both sets of seeds that is 28% → 45% for the T’au and 29% → 41% for Chaos, about 128 battles each. Chaos still lose every battle to the Space Marines on seeds 5–8 (0–8 with either preset).
 - These runs also found an AI bug (Swift as the Wind) and an engine bug (a failed Dark Pact could stall the Fight phase). Both are fixed.
 
 Possible levers, deliberately not applied (they change the AI or the rules):
