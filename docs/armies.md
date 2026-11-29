@@ -284,6 +284,20 @@ What the numbers say:
 - **The first turn matters more with these lists.** The side that took the first turn won 175 of 287 battles (61%; 55% in the earlier run). The west seat won 172 (60%).
 - **Sample size.** Eight battles per pairing leave wide error bars: a 5–3 is compatible with a coin flip. The army totals (64 battles each) and the 8–0 / 0–8 pairings are what is meaningful.
 
+**Follow-up experiments (2026-11-29)**, the T’au and Chaos pairings again, the same seeds:
+
+| Change | T’au | Chaos |
+|---|---|---|
+| none (the table above) | 30% | 30% |
+| AI weights: objective 1.4, distance 0.15 (T’au also damageTaken 0.8) | 34% | 22% |
+| the same for the T’au; Chaos not aggressive, retreating from lost fights | 33% | 23% |
+| 1000-point preset: T’au with a Riptide and two Broadsides instead of the Ethereal, a Strike Team, the Stealth Battlesuits and the Kroot | **48%** | — |
+| 1000-point preset: Chaos with Terminators, or with two Havoc squads | — | 25% / 28% |
+
+- **The T’au preset change was kept:** the 1000-point preset is now 955 points.
+- **The AI weights and the Chaos presets were left as they were:** no change moved the Chaos result beyond the noise. Their weakness needs a closer look at single battles.
+- These runs also found an AI bug (Swift as the Wind) and an engine bug (a failed Dark Pact could stall the Fight phase). Both are fixed.
+
 Possible levers, deliberately not applied (they change the AI or the rules):
 - T’au and Chaos AI weights that value objectives more;
 - the missing reactions (Fade Back for the Aeldari, Photon Grenades for the T’au);
