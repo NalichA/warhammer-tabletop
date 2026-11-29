@@ -293,9 +293,13 @@ What the numbers say:
 | the same for the T’au; Chaos not aggressive, retreating from lost fights | 33% | 23% |
 | 1000-point preset: T’au with a Riptide and two Broadsides instead of the Ethereal, a Strike Team, the Stealth Battlesuits and the Kroot | **48%** | — |
 | 1000-point preset: Chaos with Terminators, or with two Havoc squads | — | 25% / 28% |
+| 1000-point preset: Chaos with a Forgefiend instead of the Possessed | — | **42%** |
 
 - **The T’au preset change was kept:** the 1000-point preset is now 955 points.
-- **The AI weights and the Chaos presets were left as they were:** no change moved the Chaos result beyond the noise. Their weakness needs a closer look at single battles.
+- **The Chaos preset change with the Forgefiend was kept:** the 1000-point preset is now 990 points.
+  - Six Chaos battles against the Space Marines, unit by unit, showed why. The Marines' Redemptor and Hellblasters deal 60–90 wounds a battle. The Chaos preset had no heavy guns of that kind: its Cultists and Possessed (180 points) did almost nothing.
+  - The Legionaries shot in only one to four of five rounds, standing 16–26″ from the enemy in the first rounds. The Intercessors do the same, so this is the AI, not the army: it rarely walks line infantry into its weapons' range.
+- **The AI weights were left as they were:** no weight change moved either army beyond the noise.
 - These runs also found an AI bug (Swift as the Wind) and an engine bug (a failed Dark Pact could stall the Fight phase). Both are fixed.
 
 Possible levers, deliberately not applied (they change the AI or the rules):

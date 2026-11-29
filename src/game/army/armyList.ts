@@ -307,7 +307,7 @@ export const PRESETS: Record<PlayerId, Record<PointsLimit, ListEntry[]>> = {
   },
   chaos_space_marines: {
     500: [...u('chaosLord', 1), ...u('legionaries', 10), ...u('cultistMob', 10), ...u('helbrute', 1)],
-    1000: [...u('chaosLord', 1), ...u('darkApostle', 3), ...u('legionaries', 10, 2), ...u('cultistMob', 10), ...u('possessed', 5), ...u('havocs', 5), ...u('helbrute', 1)],
+    1000: [...u('chaosLord', 1), ...u('darkApostle', 3), ...u('legionaries', 10, 2), ...u('cultistMob', 10), ...u('havocs', 5), ...u('helbrute', 1), ...u('forgefiend', 1)],
     1500: [...u('chaosLord', 1), ...u('darkApostle', 3), ...u('masterOfPossession', 1), ...u('legionaries', 10, 2), ...u('cultistMob', 20), ...u('possessed', 5), ...u('havocs', 5), ...u('chaosTerminators', 5), ...u('helbrute', 1), ...u('forgefiend', 1)],
     2000: [...u('chaosLord', 1), ...u('darkApostle', 3), ...u('masterOfPossession', 1), ...u('legionaries', 10, 3), ...u('chosen', 5), ...u('cultistMob', 20), ...u('possessed', 10), ...u('havocs', 5), ...u('chaosTerminators', 5), ...u('helbrute', 1, 2), ...u('forgefiend', 1)],
     2500: [...u('chaosLord', 1, 2), ...u('darkApostle', 3), ...u('masterOfPossession', 1), ...u('legionaries', 10, 3), ...u('chosen', 5), ...u('cultistMob', 20), ...u('cultistMob', 10), ...u('possessed', 10), ...u('havocs', 5), ...u('chaosTerminators', 5, 2), ...u('helbrute', 1, 2), ...u('forgefiend', 1, 2)],
