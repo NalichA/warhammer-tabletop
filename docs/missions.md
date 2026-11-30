@@ -18,6 +18,19 @@ Code: `src/game/rules/missions.ts`. The engine calls its hooks:
 - `missionTurnStart` and `missionTurnEnd` at the start and end of a turn;
 - `missionBattleEnd` at the end of round 5.
 
+## The end of the battle
+
+The battle ends after five rounds, and the side with more VP wins (step 13, “End the Battle”, and step 14 of the Chapter Approved sequence). A destroyed army does not end it:
+
+- the log says once that the army is destroyed;
+- that side's turns pass by themselves: every phase ends at once, and the opponent gets no reaction windows;
+- the other side plays its turns as usual and keeps scoring;
+- the action panel shows a notice, with a button that lets the rest of the battle play itself. The tactical AI then takes the player's turns too. The button is not offered in an online game.
+
+The training score on the 44″×30″ board follows the same rule. Until 2026-11-30 a destroyed army lost at once, whatever the score.
+
+Not implemented: the 10 VP for an army painted to the Battle Ready standard.
+
 ## Objectives
 
 The maps give each objective a role:
@@ -102,7 +115,7 @@ Without a mission both rules return the old values, so the training scenarios an
 - choosing the mission;
 - each card's scoring;
 - both caps;
-- the end of the battle;
+- the end of the battle (and `playOut.test.ts`: a destroyed army does not end it);
 - the action rules (start, block, completion, markers);
 - the AI starting an action;
 - a full AI-vs-AI battle on Sabotage.

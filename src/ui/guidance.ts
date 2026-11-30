@@ -1,7 +1,7 @@
 import { FACTION_NAME } from '../game/data/datasheets'
 import { actor, hyperPending, moveAllowance, moveCommand, PHASE_NAME, stratagemActions, validate, type MoveOptions } from '../game/engine'
 import { STRATAGEMS } from '../game/rules/stratagems'
-import { alive, enemiesOf, findUnit, fmt, isDestroyed, sidesOf, unitsOf } from '../game/gameState'
+import { alive, enemiesOf, findUnit, fmt, isDestroyed, unitsOf } from '../game/gameState'
 import { deploymentIssues, deploymentProblem } from '../game/rules/deployment'
 import { dist } from '../game/geometry/geometry'
 import type { Command, GameState, Phase, PlayerId, UnitState, Vec } from '../game/types'
@@ -63,8 +63,6 @@ export function endPhaseWarning(s: GameState, human: PlayerId): string | null {
   if (actor(s) !== human || s.winner || !ok(s, { type: 'endPhase' })) return null
   if (s.phase === 'command' && s.players[human].imperative === null)
     return tr('No Imperative chosen: “Protector” boosts shooting, “Conqueror” — melee and armour penetration. It is free and chosen every turn. Press again to continue without it.')
-  const last = lastRoundWarning(s, human)
-  if (s.phase === 'movement' && last) return tr('{last} Press again to finish the move.', { last })
   const ready = actionableUnits(s, human)
   const verb: Partial<Record<Phase, string>> = { movement: tr('move'), shooting: tr('shoot'), charge: tr('declare a charge') }
   if (ready.length && verb[s.phase]) return tr('Can still {item}: {list}. It is optional — press again to move on.', { item: verb[s.phase], list: ready.map((u) => quote(u.name)).join(', ') })
@@ -92,19 +90,6 @@ export function cpReminder(s: GameState, human: PlayerId): string | null {
   const names = usableStratagemNames(s, human)
   if (!names.length) return null
   return tr('💡 You have {cp} CP, and right now you can use: {list} (the “📜 Stratagems” card on the right). Unspent CP do nothing.', { cp: p.cp, list: names.map((n) => quote(n)).join(', ') })
-}
-
-/**
- * Last battle round, the player moves first (so the opponent still has a turn) and is not behind on points: a wiped-out
- * army loses whatever the score, so at least one unit should survive. Null otherwise.
- */
-export function lastRoundWarning(s: GameState, human: PlayerId): string | null {
-  if (s.winner || s.round < s.maxRounds || s.activePlayer !== human || s.firstPlayer !== human) return null
-  const foe = sidesOf(s).find((f) => f !== human)!
-  const me = s.players[human].vp
-  const them = s.players[foe].vp
-  if (me < them) return null
-  return tr('⚠ The last round, and the opponent moves after you. {value}. If your army is destroyed entirely it is a defeat, even with a points lead. Hide at least one unit behind opaque ruins and more than 12″ from the enemy.', { value: me > them ? tr('You are leading {me}:{them}', { me, them }) : tr('The score is level {me}:{them}', { me, them }) })
 }
 
 /** Who can still act, and whether the engine lets the phase end now (and why not). */

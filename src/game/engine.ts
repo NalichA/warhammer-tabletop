@@ -1119,8 +1119,7 @@ function endTurn(s: GameState, r: Roller) {
   updateObjectiveControl(s)
   missionTurnEnd(s)
   secondaryTurnEnd(s)
-  checkWinner(s)
-  if (s.winner) return
+  checkDestroyed(s)
   const second = other(s, s.firstPlayer)
   if (s.activePlayer === second) {
     expireReserves(s)
@@ -1144,14 +1143,19 @@ function endTurn(s: GameState, r: Roller) {
 
 const sumDist = (m: ModelState, all: ModelState[]) => all.reduce((acc, o) => acc + dist(m.pos, o.pos), 0)
 
-function checkWinner(s: GameState) {
+/** A side with nothing left: no unit on the battlefield, in reserve or in a transport. */
+export const wipedOut = (s: GameState, p: PlayerId) => !unitsOf(s, p).length && !reservesOf(s, p).length && !embarkedOf(s, p).length
+
+/** After losses: a destroyed army is noted once. The battle does not end there (Mission Deck, “End the Battle”): that
+ * side's turns pass by themselves, the other one plays on, and the winner is decided on VP after the last round. */
+function checkDestroyed(s: GameState) {
   if (s.winner) return
   enforceCrews(s)
-  const [wa, wb] = sidesOf(s)
-  const m = unitsOf(s, wa).length + reservesOf(s, wa).length + embarkedOf(s, wa).length, o = unitsOf(s, wb).length + reservesOf(s, wb).length + embarkedOf(s, wb).length
-  if (m && o) return
-  s.winner = m ? wa : o ? wb : 'draw'
-  addLog(s, tr('The enemy army is destroyed. {value}', { value: s.winner === 'draw' ? tr('Draw!') : tr('Victory: {item}!', { item: FACTION_NAME[s.winner] }) }), 'minimal')
+  for (const p of sidesOf(s)) {
+    if (s.players[p].destroyed || !wipedOut(s, p)) continue
+    s.players[p].destroyed = true
+    addLog(s, tr('The army of {item} is destroyed. The battle goes on to the end of round {maxRounds}: the winner is decided on VP.', { item: FACTION_NAME[p], maxRounds: s.maxRounds }), 'minimal')
+  }
 }
 
 /** Crewed Platform (Guardian Defenders): platforms are destroyed with the last non-platform model of the unit. */
@@ -1281,7 +1285,7 @@ function radBombardment(s: GameState, r: Roller) {
     if (mw) applyMortalWounds(s, u, mw, tr('rad-bombardment'), r)
     if (isDestroyed(u)) addLog(s, tr('Unit “{name}” is destroyed!', { name: u.name }), 'minimal')
   }
-  checkWinner(s)
+  checkDestroyed(s)
 }
 
 /** Fallout, at the start of the Mechanicus Command phase in rounds 2–5: 3+ — 1 mortal wound and a Battle-shock test. */
@@ -1301,7 +1305,7 @@ function radFallout(s: GameState, r: Roller) {
     pushDice(s, tr('Battle-shock: {name}', { name: u.name }), [{ label: t.label, target: `${t.ld}+`, dice: t.dice.map((x) => ({ value: x, success: t.pass })), note: tr('Total {total} vs Ld {ld}+', { total: t.total, ld: t.ld }) }],
       t.pass ? tr('{name}: test passed{value}.', { name: u.name, value: '' }) : tr('{name}: failed — the unit is Battle-shocked (OC = 0, falling back is dangerous).', { name: u.name }))
   }
-  checkWinner(s)
+  checkDestroyed(s)
 }
 
 /** Self-destruction (Canoptek Scarabs): at the start of the Fight phase an engaged swarm may sacrifice a model
@@ -1328,7 +1332,7 @@ function selfDestruction(s: GameState, r: Roller) {
     if (mw) applyMortalWounds(s, target, mw, tr('scarab self-destruction'), r)
   }
   deadlyDemise(s, before, r)
-  checkWinner(s)
+  checkDestroyed(s)
 }
 
 /** Start of the Fight phase, Adeptus Mechanicus: Data-spike (Tech-Priest Dominus vs engaged VEHICLEs: 4+ = D6 mortal wounds
@@ -1363,7 +1367,7 @@ function fightStartMechanicus(s: GameState, r: Roller) {
     }
   }
   deadlyDemise(s, before, r)
-  checkWinner(s)
+  checkDestroyed(s)
 }
 
 function pushDice(s: GameState, title: string, steps: DiceEntry['steps'], summary: string) {
@@ -1407,6 +1411,38 @@ function hazard(s: GameState, u: UnitState, n: number, r: Roller, why: string) {
 
 // ---------------------------------------------------------------- apply
 
+/** The turn of a destroyed army, with nothing waiting for an answer. */
+const idleTurn = (s: GameState) =>
+  !s.winner && !s.reaction && !s.pendingReroll && !s.pendingCharge && !(s.phase === 'fight' && s.fight) && !hyperPending(s) && wipedOut(s, s.activePlayer)
+
+/** The active player ends the current phase: the next phase, or the end of the turn after the Fight phase. */
+function endPhase(s: GameState, r: Roller) {
+  updateObjectiveControl(s)
+  if (s.phase === 'movement') {
+    for (const u of s.units) if (u.advanceRoll !== null && u.move === 'none') u.move = 'advance'
+    holdScoutedObjectives(s, s.activePlayer, 'thievinScavengers')
+    // DS8 Support Turret: set up by a unit that Remained Stationary, until the start of its owner's next turn
+    for (const u of s.units) if (u.owner === s.activePlayer && hasAbility(u, 'supportTurret')) u.turretUp = u.move === 'none'
+  }
+  if (s.phase === 'command') {
+    autoBlessings(s, r)
+    reanimate(s, r)
+    holdScoutedObjectives(s, s.activePlayer)
+    holdScoutedObjectives(s, s.activePlayer, 'forTheDarkGods')
+    holdScoutedObjectives(s, s.activePlayer, 'fieldcraft')
+    coordinatedLeadership(s, r)
+    missionCommandEnd(s)
+  }
+  const i = PHASES.indexOf(s.phase)
+  if (i === PHASES.length - 1) endTurn(s, r)
+  else {
+    const next = PHASES[i + 1]
+    // the opponent may react at the end of the Movement phase and at the end of the Charge phase (not to a destroyed army: it did nothing)
+    const window: ReactionWindow | null = wipedOut(s, s.activePlayer) ? null : s.phase === 'movement' ? 'beforeShooting' : s.phase === 'charge' ? 'afterCharges' : null
+    if (!(window && openReaction(s, window, next))) enterPhase(s, next, r)
+  }
+}
+
 export function apply(state: GameState, cmd: Command, r: Roller): GameState {
   const v = validate(state, cmd)
   if (!v.ok) throw new Error(v.reason)
@@ -1423,33 +1459,9 @@ export function apply(state: GameState, cmd: Command, r: Roller): GameState {
       addLog(s, tr('{item}: no reaction.', { item: FACTION_NAME[s.reaction!.player] }), 'beginner')
       closeReaction(s, r)
       break
-    case 'endPhase': {
-      updateObjectiveControl(s)
-      if (s.phase === 'movement') {
-        for (const u of s.units) if (u.advanceRoll !== null && u.move === 'none') u.move = 'advance'
-        holdScoutedObjectives(s, s.activePlayer, 'thievinScavengers')
-        // DS8 Support Turret: set up by a unit that Remained Stationary, until the start of its owner's next turn
-        for (const u of s.units) if (u.owner === s.activePlayer && hasAbility(u, 'supportTurret')) u.turretUp = u.move === 'none'
-      }
-      if (s.phase === 'command') {
-        autoBlessings(s, r)
-        reanimate(s, r)
-        holdScoutedObjectives(s, s.activePlayer)
-        holdScoutedObjectives(s, s.activePlayer, 'forTheDarkGods')
-        holdScoutedObjectives(s, s.activePlayer, 'fieldcraft')
-        coordinatedLeadership(s, r)
-        missionCommandEnd(s)
-      }
-      const i = PHASES.indexOf(s.phase)
-      if (i === PHASES.length - 1) endTurn(s, r)
-      else {
-        const next = PHASES[i + 1]
-        // the opponent may react at the end of the Movement phase and at the end of the Charge phase
-        const window: ReactionWindow | null = s.phase === 'movement' ? 'beforeShooting' : s.phase === 'charge' ? 'afterCharges' : null
-        if (!(window && openReaction(s, window, next))) enterPhase(s, next, r)
-      }
+    case 'endPhase':
+      endPhase(s, r)
       break
-    }
     case 'secondary':
       applySecondary(s, s.activePlayer, cmd.op, cmd.card)
       break
@@ -1544,7 +1556,7 @@ export function apply(state: GameState, cmd: Command, r: Roller): GameState {
         n ? tr('{name} bombards “{name2}” with grenades: {n} mortal wounds.', { name: u.name, name2: t.name, n }) : tr('The grenades of “{name}” did no harm to “{name2}”.', { name: u.name, name2: t.name }))
       if (n) applyMortalWounds(s, t, n, tr('grenade flyover of “{name}”', { name: u.name }), r)
       if (isDestroyed(t)) addLog(s, tr('Unit “{name}” is destroyed!', { name: t.name }), 'minimal')
-      checkWinner(s)
+      checkDestroyed(s)
       break
     }
     case 'wraithForm': {
@@ -1557,7 +1569,7 @@ export function apply(state: GameState, cmd: Command, r: Roller): GameState {
         n ? tr('{name} passes through “{name2}”: {n} mortal wounds.', { name: u.name, name2: t.name, n }) : tr('{name} passes through “{name2}” without harm.', { name: u.name, name2: t.name }))
       if (n) applyMortalWounds(s, t, n, tr('Wraith Form of “{name}”', { name: u.name }), r)
       if (isDestroyed(t)) addLog(s, tr('Unit “{name}” is destroyed!', { name: t.name }), 'minimal')
-      checkWinner(s)
+      checkDestroyed(s)
       break
     }
     case 'bombSquig': {
@@ -1690,6 +1702,9 @@ export function apply(state: GameState, cmd: Command, r: Roller): GameState {
   // a transport destroyed by this command: its passengers make an Emergency Disembark
   if (s.embarked?.length) emergencyDisembarks(s, r)
   noteWrecks(s)
+  checkDestroyed(s)
+  // a destroyed army has nothing to do in its turn: its phases end by themselves, up to the other side's turn or the end of the battle
+  for (let n = 0; n < 100 && idleTurn(s); n++) endPhase(s, r)
   s.rng = r.state()
   return s
 }
@@ -1717,7 +1732,7 @@ function resolveFight(s: GameState, cmd: Extract<Command, { type: 'fight' }>, r:
   lastStand(s, u, t, before, r)
   deadlyDemise(s, before, r)
   if (isDestroyed(t)) addLog(s, tr('Unit “{name}” is destroyed!', { name: t.name }), 'minimal')
-  checkWinner(s)
+  checkDestroyed(s)
   s.fight!.selecting = other(s, s.fight!.selecting)
   advanceFight(s)
 }
@@ -2036,7 +2051,7 @@ function resolveShooting(s: GameState, u: UnitState, t: UnitState, opts: { profi
   }
   deadlyDemise(s, before, r)
   if (isDestroyed(t)) addLog(s, tr('Unit “{name}” is destroyed!', { name: t.name }), 'minimal')
-  checkWinner(s)
+  checkDestroyed(s)
 }
 
 // ---------------------------------------------------------------- stratagems (stage 1: own turn only)
@@ -2253,7 +2268,7 @@ function darkPact(s: GameState, u: UnitState, id: StratagemId, r: Roller) {
   if (mw) applyMortalWounds(s, u, mw, tr('Dark Pact'), r)
   // the mortal wounds may take the unit out of engagement range (or the board): the order of the fights moves on
   if (mw && s.fight) advanceFight(s)
-  if (isDestroyed(u)) { addLog(s, tr('Unit “{name}” is destroyed!', { name: u.name }), 'minimal'); checkWinner(s); return }
+  if (isDestroyed(u)) { addLog(s, tr('Unit “{name}” is destroyed!', { name: u.name }), 'minimal'); checkDestroyed(s); return }
   const both = darkAscension(s, u)
   const buffs: StratagemId[] = both ? ['pactLethal', 'pactSustained'] : [id]
   if (hasAbility(u, 'unholyBloodshed') && !u.bloodshedUsed) { u.bloodshedUsed = true; buffs.push('unholyBloodshed') }
@@ -2334,7 +2349,7 @@ function applyFree(s: GameState, u: UnitState, cmd: Extract<Command, { type: 'st
   if (dmg) applyMortalWounds(s, t, dmg, tr('neutronium mine of “{name}”', { name: u.name }), r)
   if (isDestroyed(t)) addLog(s, tr('Unit “{name}” is destroyed!', { name: t.name }), 'minimal')
   updateObjectiveControl(s)
-  checkWinner(s)
+  checkDestroyed(s)
 }
 
 /** Every reaction the reacting player could use now (one command per unit and target). */
@@ -2458,7 +2473,7 @@ function applyStratagem(s: GameState, cmd: Extract<Command, { type: 'stratagem' 
           pass ? tr('{name}: test passed.', { name: e.name }) : tr('{name}: failed — the unit is Battle-shocked.', { name: e.name }))
       }
       updateObjectiveControl(s)
-      checkWinner(s)
+      checkDestroyed(s)
       break
     }
     case 'commandReroll': {
@@ -2504,7 +2519,7 @@ function applyStratagem(s: GameState, cmd: Extract<Command, { type: 'stratagem' 
         n ? tr('{name} throws explosives at “{name2}”: {n} mortal wounds.', { name: u.name, name2: t!.name, n }) : tr('The explosives of “{name}” did no harm to “{name2}”.', { name: u.name, name2: t!.name }))
       if (n) applyMortalWounds(s, t!, n, tr('explosives of “{name}”', { name: u.name }), r)
       if (isDestroyed(t!)) addLog(s, tr('Unit “{name}” is destroyed!', { name: t!.name }), 'minimal')
-      checkWinner(s)
+      checkDestroyed(s)
       break
     }
     case 'crushingImpact': {
@@ -2519,7 +2534,7 @@ function applyStratagem(s: GameState, cmd: Extract<Command, { type: 'stratagem' 
       if (self) applyMortalWounds(s, u, self, tr('recoil of the crushing blow'), r)
       if (isDestroyed(t!)) addLog(s, tr('Unit “{name}” is destroyed!', { name: t!.name }), 'minimal')
       if (isDestroyed(u)) addLog(s, tr('Unit “{name}” is destroyed!', { name: u.name }), 'minimal')
-      checkWinner(s)
+      checkDestroyed(s)
       break
     }
   }

@@ -300,7 +300,8 @@ function scorePosition(s: GameState, u: UnitState, level: AiLevel, mode: 'normal
   const nearestEnemy = Math.min(...enemies.map((e) => dTo.get(e)!))
   const cover = alive(hypo).every((m) => modelInTerrain(s, m)) ? 1 : 0
 
-  const distTerm = aggressive(u) ? nearestEnemy * 0.5 + nearestObj * 0.5 : nearestObj
+  // with the enemy army destroyed, only the objectives are left to go to
+  const distTerm = aggressive(u) && enemies.length ? nearestEnemy * 0.5 + nearestObj * 0.5 : nearestObj
   const synapse = w.synapse && datasheetOf(u).faction === 'tyranids' && inSynapseRange(hs, hypo) ? w.synapse : 0
   const score =
     synapse +

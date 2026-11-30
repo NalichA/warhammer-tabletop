@@ -104,7 +104,7 @@ The full list, with what is exact and what is approximated, is in [docs/research
 - Charge: 2D6 roll, then target selection; Fights First; pile-in; alternating fight order; consolidation.
 - Unit abilities: Bolter Discipline, Tactical Precision, Ammo Runts, Tide of Muscle, Waaagh! War Cry.
 - Nine armies with their army rules: Tyranid Synapse and Shadow in the Warp, Necron Reanimation Protocols, Aeldari Battle Focus (Swift as the Wind) and Guide, Adeptus Mechanicus Doctrina Imperatives (Protector / Conqueror), Adeptus Custodes Martial Ka'tah and Aegis of the Emperor, Chaos Space Marine Dark Pacts, T’au For the Greater Good, plus the datasheet abilities and weapon keywords they need (Twin-linked, Extra Attacks, Devastating Wounds, Sustained Hits, Anti-X, Psychic, One Shot, FLY, Feel No Pain, Ignores Cover, Stealth). Details and the explicit list of what is not implemented: [docs/armies.md](docs/armies.md).
-- Objective control by OC, end of game after 5 rounds or when an army is destroyed.
+- Objective control by OC, end of game after 5 rounds. A destroyed army does not end the battle: the other side plays on, and the winner is decided on VP.
 - AI with two levels, faction-specific weights and an explanation of each decision, in the interface language.
 - 7-step tutorial that runs on the real engine, and three explanation levels.
 

@@ -145,7 +145,9 @@ describe('shooting', () => {
     // focused fire, rapid fire → 2 attacks: hits 4,4 ; wounds 3,3 ; saves 2,2 → both fail, D2 kills the boy
     const s2 = apply(s, { type: 'shoot', unitId: 'int', targetId: 'boyz' }, scriptedRoller([4, 4, 3, 3, 2, 2]))
     expect(alive(getUnit(s2, 'boyz'))).toHaveLength(0)
-    expect(s2.winner).toBe('marines')
+    // the Orks have nothing left: that is noted, and the battle goes on to its last round
+    expect(s2.players.orks.destroyed).toBe(true)
+    expect(s2.winner).toBeNull()
     expect(s2.diceLog.at(-1)!.steps.map((x) => x.label)).toEqual(['Попадание', 'Ранение', 'Спасбросок', 'Урон'])
   })
   it('a unit cannot shoot twice or after falling back', () => {

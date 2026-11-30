@@ -505,6 +505,8 @@ export interface Objective {
 export interface PlayerState {
   cp: number
   vp: number
+  /** the army has nothing left (noted once): its turns pass by themselves, and the battle is played to its last round */
+  destroyed?: boolean
   waaaghUsed: boolean
   /** Waaagh! riled-up turns remaining (counts down at end of every turn) */
   riledTurns: number

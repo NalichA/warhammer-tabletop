@@ -32,10 +32,11 @@ A CHARACTER that would deal under 2 wounds, or lose half its wounds, gets its ow
 
 ## Reminders
 
-`endPhaseWarning` in `ui/guidance.ts` asks you to press «next phase» twice in two new cases:
+`endPhaseWarning` in `ui/guidance.ts` asks you to press «next phase» twice in one new case:
 
 - **Command phase without an Imperative (Adeptus Mechanicus).** It is free and chosen every turn.
-- **Last round, ahead or level on points, moving first.** The opponent still has a turn, and a wiped-out army loses whatever the score, so at least one unit should hide behind obscuring ruins and more than 12″ from the enemy. In this situation the right panel also shows a red warning for the whole turn (`lastRoundWarning`).
+
+The last-round warning (“a wiped-out army loses whatever the score”) is gone: a destroyed army no longer ends the battle, see [missions.md](missions.md).
 
 ## Asking before a risky charge
 
