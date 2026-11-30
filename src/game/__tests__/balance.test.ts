@@ -11,14 +11,15 @@
 
 import { writeFileSync } from 'node:fs'
 import { describe, it } from 'vitest'
-import { presetList, type PointsLimit } from '../army/armyList'
+import { presetList, type ArmyList, type PointsLimit } from '../army/armyList'
 import { AI_STYLE, AI_WEIGHTS, decide } from '../ai/ai'
 import { seededRoller } from '../dice/dice'
 import { apply, shootPlan, startGame } from '../engine'
 import { alive, isEngaged, weaponsOf } from '../gameState'
 import { FACTION_NAME } from '../data/datasheets'
+import { aiEmbark } from '../rules/transports'
 import { scenarioById } from '../scenarios/scenarios'
-import { FACTIONS, type GameState, type PlayerId } from '../types'
+import { FACTIONS, type GameState, type ModelState, type PlayerId } from '../types'
 
 const SEEDS = (process.env.BALANCE_SEEDS ?? '1,2,3,4').split(',').map(Number)
 const POINTS = process.env.BALANCE_POINTS ? (Number(process.env.BALANCE_POINTS) as PointsLimit) : null
@@ -30,6 +31,10 @@ for (const [f, w] of Object.entries(JSON.parse(process.env.BALANCE_STYLE ?? '{}'
 // head to head: BALANCE_H2H='{"nextShot":0}' plays every battle twice, each side in turn playing with these AI weights
 // (the "old" AI) against the current ones, and counts the wins of the current AI
 const H2H: Record<string, number> | null = process.env.BALANCE_H2H ? JSON.parse(process.env.BALANCE_H2H) : null
+// trying an army list: BALANCE_PRESET='{"aeldari":[["farseer",1],["firePrism",1]]}' replaces the preset of that army (with BALANCE_POINTS)
+const PRESET: Record<string, [string, number][]> = JSON.parse(process.env.BALANCE_PRESET ?? '{}')
+const listOf = (f: PlayerId, limit: PointsLimit): ArmyList =>
+  PRESET[f] ? { limit, units: PRESET[f].map(([datasheetId, size]) => ({ datasheetId, size })) } : presetList(f, limit)
 
 interface Result {
   winner: PlayerId | 'draw'; round: number; vp: Record<string, number>; first: PlayerId; lost: Record<string, number>; actions: number
@@ -47,7 +52,8 @@ interface Result {
 }
 
 /** Models of the unit that carry a ranged weapon other than a pistol. */
-const rangedModels = (u: GameState['units'][number]) => alive(u).filter((m) => weaponsOf(m).some((w) => w.profiles[0].range !== 'melee' && !w.profiles[0].keywords.closeQuarters)).length
+const isRanged = (m: ModelState) => weaponsOf(m).some((w) => w.profiles[0].range !== 'melee' && !w.profiles[0].keywords.closeQuarters)
+const rangedModels = (u: GameState['units'][number]) => alive(u).filter(isRanged).length
 
 const woundsOf = (s: GameState, f: PlayerId) => s.units.filter((u) => u.owner === f).reduce((n, u) => n + u.models.filter((m) => !m.destroyed).reduce((a, m) => a + m.wounds, 0), 0)
 const aliveUnits = (s: GameState, f: PlayerId) => s.units.filter((u) => u.owner === f && u.models.some((m) => !m.destroyed)).length
@@ -71,10 +77,13 @@ function battle(west: PlayerId, east: PlayerId, seed: number, old?: PlayerId): R
 }
 
 function play(west: PlayerId, east: PlayerId, seed: number): Result {
-  const armies = POINTS ? { [west]: presetList(west, POINTS), [east]: presetList(east, POINTS) } : {}
+  const armies = POINTS ? { [west]: listOf(west, POINTS), [east]: listOf(east, POINTS) } : {}
   const board = POINTS && POINTS > 1000
     ? scenarioById('strike-force').build([west, east], armies, undefined, { mapId: 'hammerAnvil', layoutId: 'A' })
     : scenarioById('combat-patrol').build([west, east], armies)
+  // as in a game against the AI: each side fills its Dedicated Transports (an empty one is removed before the battle)
+  aiEmbark(board, west)
+  aiEmbark(board, east)
   let s = startGame(board, seededRoller(seed))
   const first = s.firstPlayer
   const start = (f: PlayerId) => s.units.filter((u) => u.owner === f).reduce((n, u) => n + u.models.length, 0)
@@ -83,6 +92,7 @@ function play(west: PlayerId, east: PlayerId, seed: number): Result {
   const u0 = { [west]: aliveUnits(s, west), [east]: aliveUnits(s, east) }
   const uses: Record<string, number> = {}
   const fired = { [west]: 0, [east]: 0 }, ranged = { [west]: 0, [east]: 0 }
+  const shooters = new Set<string>()
   const bump = (k: string) => (uses[k] = (uses[k] ?? 0) + 1)
   let n = 0
   let seenDice = s.diceLog.at(-1)?.id ?? 0
@@ -97,10 +107,14 @@ function play(west: PlayerId, east: PlayerId, seed: number): Result {
     if (d.cmd.type === 'shoot') {
       const { unitId, targetId, ...opts } = d.cmd
       const u = s.units.find((x) => x.id === unitId)!
-      fired[u.owner] += Math.min(rangedModels(u), shootPlan(s, u, s.units.find((x) => x.id === targetId)!, opts).firingModels.length)
+      // split fire: a unit can shoot in several volleys, and each model counts once a phase
+      for (const m of shootPlan(s, u, s.units.find((x) => x.id === targetId)!, opts).firingModels) if (isRanged(m)) shooters.add(m.id)
     }
-    if (d.cmd.type === 'endPhase' && s.phase === 'shooting')
+    if (d.cmd.type === 'endPhase' && s.phase === 'shooting') {
       for (const u of s.units) if (u.owner === s.activePlayer && (u.shot || !isEngaged(s, u))) ranged[u.owner] += rangedModels(u)
+      fired[s.activePlayer] += shooters.size
+      shooters.clear()
+    }
     s = apply(s, d.cmd, seededRoller(s.rng))
     for (const e of s.diceLog.filter((x) => x.id > seenDice)) {
       for (const [k, f] of ABILITY_EVENTS) if (f(e.title)) bump(k)
