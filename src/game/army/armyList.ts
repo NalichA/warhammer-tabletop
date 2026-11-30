@@ -284,7 +284,8 @@ export const PRESETS: Record<PlayerId, Record<PointsLimit, ListEntry[]>> = {
   },
   aeldari: {
     500: [...u('farseer', 1), ...u('autarch', 1), ...u('guardianDefenders', 11), ...u('aeldariRangers', 5), ...u('swoopingHawks', 5), ...u('direAvengers', 5)],
-    1000: [...u('farseer', 1), ...u('autarch', 1), ...u('guardianDefenders', 11, 2), ...u('aeldariRangers', 10), ...u('aeldariRangers', 5), ...u('wraithguard', 5), ...u('swoopingHawks', 5), ...u('direAvengers', 10), ...u('windriders', 3)],
+    // rebuilt after the balance runs (docs/armies.md): three Fire Prisms and two Wraithguard units instead of the light infantry
+    1000: [...u('farseer', 1), ...u('guardianDefenders', 11), ...u('wraithguard', 5, 2), ...u('firePrism', 1, 3), ...u('aeldariRangers', 5)],
     1500: [...u('farseer', 1), ...u('autarch', 1), ...u('guardianDefenders', 11, 3), ...u('aeldariRangers', 10), ...u('wraithguard', 5, 2), ...u('swoopingHawks', 5), ...u('direAvengers', 10), ...u('direAvengers', 5), ...u('windriders', 6), ...u('firePrism', 1)],
     2000: [...u('farseer', 1, 2), ...u('autarch', 1), ...u('guardianDefenders', 11, 3), ...u('aeldariRangers', 10), ...u('aeldariRangers', 5), ...u('wraithguard', 5, 2), ...u('swoopingHawks', 10), ...u('direAvengers', 10, 2), ...u('windriders', 6), ...u('windriders', 3), ...u('firePrism', 1, 2)],
     2500: [...u('farseer', 1, 2), ...u('autarch', 1, 2), ...u('guardianDefenders', 11, 4), ...u('aeldariRangers', 10), ...u('aeldariRangers', 5, 2), ...u('wraithguard', 5, 3), ...u('swoopingHawks', 10), ...u('direAvengers', 10, 2), ...u('windriders', 6, 2), ...u('firePrism', 1, 2)],

@@ -186,8 +186,10 @@ describe('Aeldari presets with the new units', () => {
     for (const limit of [500, 1000] as const) {
       const list = presetList('aeldari', limit)
       expect(listProblems('aeldari', list)).toEqual([])
-      for (const id of ['autarch', 'aeldariRangers', 'swoopingHawks']) expect(list.units.some((e) => e.datasheetId === id), `${limit} ${id}`).toBe(true)
     }
-    expect(presetList('aeldari', 1000).units.some((e) => e.datasheetId === 'wraithguard')).toBe(true)
+    const has = (limit: 500 | 1000, id: string) => presetList('aeldari', limit).units.some((e) => e.datasheetId === id)
+    for (const id of ['autarch', 'aeldariRangers', 'swoopingHawks']) expect(has(500, id), `500 ${id}`).toBe(true)
+    // 1000 points: rebuilt around Wraithguard and Fire Prisms after the balance runs (docs/armies.md)
+    for (const id of ['aeldariRangers', 'wraithguard', 'firePrism']) expect(has(1000, id), `1000 ${id}`).toBe(true)
   })
 })

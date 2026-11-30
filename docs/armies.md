@@ -170,7 +170,7 @@ The start screen has an army builder for both sides (yours and the AI's). Each f
 | Orks | 495 | 975 | 1495 | 1995 | 2465 |
 | Tyranids | 480 | 1000 | 1480 | 2000 | 2500 |
 | Necrons | 495 | 990 | 1475 | 1985 | 2500 |
-| Aeldari | 480 | 980 | 1460 | 1985 | 2445 |
+| Aeldari | 480 | 960 | 1460 | 1985 | 2445 |
 | Adeptus Mechanicus | 490 | 970 | 1495 | 1985 | 2485 |
 
 **Points limits and the 11th edition rules.** The Core Rules (Muster Armies, 25.03, Wahapedia) have two battle sizes: Incursion, 1000 points, and Strike Force, 2000 points. The Mission Deck 2026-27 plays every mission on a 44″×60″ battlefield. 1500 and 2500 are not official sizes: 1500 is a common size for a shorter game, 2500 a bigger one for players with more models. The builder allows 3 units of a datasheet (6 BATTLELINE) at every limit, which is the Strike Force rule; Incursion allows 2 (4 BATTLELINE), which the builder does not check yet.
@@ -308,6 +308,20 @@ What the numbers say:
 - An AI change that valued next turn's volley and added "firing position" goals was tried head to head (`BALANCE_H2H`) and rejected. Over 288 battles it lost 126 : 154 to the current AI, and fewer of its models fired (60% against 67%).
 
 **Split fire (2026-11-29).** A unit's weapons can now shoot at different targets, one volley after another (see [research.md](research.md)). Head to head over 288 battles, the tactical AI that splits its fire won 153 and the one that does not won 124, with 11 draws. 73% of its ranged models fired against 67%, and it dealt 75.5 wounds a battle against 71.6. The recorded AI-vs-AI games were re-recorded for it; the beginner AI plays the same games as before.
+
+**The Aeldari preset (2026-11-30).** The Aeldari were the weakest army. With split fire in the game, their eight pairings gave 9% on seeds 1–4 and 8% on seeds 5–8 (64 battles each).
+- Twelve battles looked at unit by unit showed why. The army was wiped out in almost every battle and dealt 11–37 wounds in most of them. Its light infantry died before it did anything: the Windriders often in round 1, the Swooping Hawks and Dire Avengers by round 2 or 3.
+- Ten lists of about 1000 points were tried on the same seeds. Two Fire Prisms and more Wraithguard gave 25–33%, three Fire Prisms 41–42%.
+- **Kept:** Farseer with Guardian Defenders, 2 × Wraithguard, 3 × Fire Prism, 5 Rangers (960 points).
+  - It wins 41% on seeds 1–4 and 39% on seeds 5–8.
+  - It deals 73 wounds a battle and takes 65; the old list dealt 49 and took 80.
+  - It beats the Custodes (12 of 16 battles) and the Space Marines (10 of 16).
+- **Still weak pairings:** Necrons (1 of 16), Adeptus Mechanicus and Orks (3 of 16 each), Tyranids (4 of 16). Against the Orks the new list deals more wounds than it takes and still loses on victory points: it does not hold objectives.
+- The other limits (500, 1500, 2000, 2500) are unchanged.
+- The simulation got three changes for this:
+  - `BALANCE_PRESET` plays an army list without editing the presets;
+  - each side fills its Dedicated Transports, as the AI does in a game. Before, an empty transport was removed at the start, so a list with one played without it;
+  - "Ranged models that fired" counts a model once a phase. With split fire it had counted a model once per volley and could go over 100%.
 
 Possible levers, deliberately not applied (they change the AI or the rules):
 - T’au and Chaos AI weights that value objectives more;
