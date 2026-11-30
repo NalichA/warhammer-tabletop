@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { decide } from '../ai/ai'
+import { presetList, type ArmyList } from '../army/armyList'
 import { seededRoller } from '../dice/dice'
 import { apply, reactionCommands, startGame, validate } from '../engine'
 import { alive, hasKeyword, isDestroyed } from '../gameState'
@@ -9,8 +10,8 @@ import type { GameState, PlayerId, Vec } from '../types'
 import { endPhase } from './helpers'
 
 // hammerAnvil 60×44: zones x < 18 (west) and x > 42 (east)
-function battle(west: PlayerId = 'marines', east: PlayerId = 'orks', round = 2, phase: GameState['phase'] = 'movement'): GameState {
-  const s = scenarioById('strike-force').build([west, east], {}, undefined, { mapId: 'hammerAnvil', layoutId: 'A', primary: 'training', secondaries: 'none' })
+function battle(west: PlayerId = 'marines', east: PlayerId = 'orks', round = 2, phase: GameState['phase'] = 'movement', armies: Partial<Record<PlayerId, ArmyList>> = {}): GameState {
+  const s = scenarioById('strike-force').build([west, east], armies, undefined, { mapId: 'hammerAnvil', layoutId: 'A', primary: 'training', secondaries: 'none' })
   s.round = round
   s.phase = phase
   s.activePlayer = west
@@ -78,10 +79,10 @@ describe('arriving from reserves', () => {
   })
 
   it('Deep Strike: anywhere more than 8″ from the enemy, even in the enemy zone', () => {
-    const s = battle('marines', 'aeldari', 3)
+    const s = battle('marines', 'aeldari', 3, 'movement', { aeldari: presetList('aeldari', 1500) })
     s.activePlayer = 'aeldari'
     const hawks = s.units.find((u) => u.datasheetId === 'swoopingHawks')
-    expect(hawks, 'the Aeldari 1000-point preset fields Swooping Hawks').toBeTruthy()
+    expect(hawks, 'the Aeldari 1500-point preset fields Swooping Hawks').toBeTruthy()
     if (!hawks) return
     toReserve(s, hawks.id)
     for (const m of s.units.filter((u) => u.owner === 'marines').flatMap((u) => u.models)) m.pos = { x: 5 + (m.pos.x % 5), y: 5 + (m.pos.y % 30) }

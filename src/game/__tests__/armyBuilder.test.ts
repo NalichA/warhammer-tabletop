@@ -80,7 +80,7 @@ describe('army list rules', () => {
       orks: [495, 975, 1495, 1995, 2465],
       tyranids: [480, 1000, 1480, 2000, 2500],
       necrons: [495, 990, 1475, 1985, 2500],
-      aeldari: [480, 980, 1460, 1985, 2445],
+      aeldari: [480, 960, 1460, 1985, 2445],
       adeptus_mechanicus: [490, 970, 1495, 1985, 2485],
       adeptus_custodes: [445, 915, 1170, 1880, 2370],
       chaos_space_marines: [450, 990, 1410, 1985, 2470],
