@@ -50,6 +50,8 @@ export const MP_SAVE_KEY = 'wh40k-training-mp-save'
 export const TOKENS_KEY = 'wh40k-training-tokens'
 const MAX_AI_ACTIONS_PER_TURN = 150
 export const AI_STEP_MS = 550
+/** the pause between decisions while a decided battle plays itself out */
+export const PLAY_OUT_MS = 80
 
 export interface Settings {
   human: PlayerId
@@ -177,6 +179,11 @@ interface Store {
   aiStep: () => boolean
   /** One AI decision computed in a Web Worker; a result for a game that has moved on meanwhile is dropped. */
   aiStepAsync: () => Promise<boolean>
+  /** after an army is destroyed: the rest of the battle plays itself (the tactical AI also takes the player's turns) */
+  playOut: boolean
+  setPlayOut: (on: boolean) => void
+  /** One decision of the tactical AI for the player's own side, while `playOut` is on. */
+  playOutStep: () => Promise<boolean>
   select: (unitId: string | null) => void
   setDraft: (positions: Record<string, Vec>) => void
   clearDraft: () => void
@@ -362,6 +369,7 @@ export const useStore = create<Store>((set, get) => {
   aiNotes: [],
   aiActionsThisTurn: 0,
   aiThinking: false,
+  playOut: false,
   tutorialDone: loadTutorialDone(),
   tutorialStart: { round: 1, activePlayer: 'marines', diceCount: 0 },
   deploying: null,
@@ -689,6 +697,25 @@ export const useStore = create<Store>((set, get) => {
     return applyAiProposal(now, decision && { envelope: nextEnvelope(now, controllerOf(now).playerId, decision.cmd), decision })
   },
 
+  setPlayOut: (playOut) => set({ playOut }),
+
+  playOutStep: async () => {
+    const game = get().game
+    const human = get().settings.human
+    if (!game || game.winner || get().aiThinking || get().shared || actor(game) !== human) return false
+    set({ aiThinking: true })
+    let decision: AiDecision | null
+    try {
+      decision = await decideAsync(game, 'standard')
+    } finally {
+      set({ aiThinking: false })
+    }
+    // the game moved on meanwhile (undo, quit, a new battle)
+    if (!decision || get().game !== game) return false
+    const m = matchOf(game, get().match, human)
+    const me = localPlayerOf(m)
+    return !!me && get().submit(nextEnvelope(m, me.playerId, decision.cmd)).ok
+  },
 
   setAim: (aimTargetId) => set({ aimTargetId }),
   selectTerrain: (selectedTerrainId) => set({ selectedTerrainId }),

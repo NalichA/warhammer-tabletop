@@ -3,7 +3,7 @@ import { FACTION_STYLE, TOKENS, tokenImageFor } from '../assets/manifest'
 import { artFor, useUnitArt } from '../assets/unitArt'
 import { ABILITY_TEXT, DATASHEETS, FACTION_NAME, PROFILES } from '../game/data/datasheets'
 import { fmtPoints, unitCost } from '../game/data/points'
-import { actor, moveAllowance, moveCommand, moveModeFor, PHASE_NAME, shootPlan, stratagemActions, unitActions, validate } from '../game/engine'
+import { actor, moveAllowance, moveCommand, moveModeFor, PHASE_NAME, shootPlan, stratagemActions, unitActions, validate, wipedOut } from '../game/engine'
 import { alive, datasheetOf, engagedUnits, fmt, hasAbility, hasKeyword, isDestroyed, isMV, modelDatasheetId, other, profileOf, sidesOf, unitKeywords, unitsOf, weaponsOf } from '../game/gameState'
 import { leadsOf } from '../game/rules/attached'
 import { hitRoll, invulnFor, saveTarget, toughness, woundTarget } from '../game/combat/attack'
@@ -45,7 +45,7 @@ import { chargeForecast, forecastLine } from '../game/chargeAdvice'
 import { DeployPresetCards } from './DeployPresets'
 import { scoreText } from './score'
 import { explainStep, LESSONS, PHASE_GOAL, PHASE_HELP, PHASE_NEXT, showAt, STAT_HELP, UNIT_ROLE } from './help'
-import { canActNow, cpReminder, draftDistance, lastRoundWarning, nextPhaseLabel, PHASE_SHORT, phaseStatus } from './guidance'
+import { canActNow, cpReminder, draftDistance, nextPhaseLabel, PHASE_SHORT, phaseStatus } from './guidance'
 import { fileToTokenDataUrl } from './imageUpload'
 import { UnitRoleTips } from './UnitRoleTips'
 import { leaveRoom } from '../multiplayer/session'
@@ -419,6 +419,7 @@ export function ActionPanel() {
       ) : (
         <PhaseTrack game={game} myTurn={myTurn} />
       )}
+      {!game.winner && <PlayOutNotice game={game} human={human} />}
       {(game.mission || game.secondary || (game.reserves?.length ?? 0) > 0) && !game.winner && <TurnPlan game={game} me={human} />}
       {game.mission && <MissionCard game={game} />}
       {game.secondary && <SecondaryPanel game={game} me={human} />}
@@ -439,9 +440,6 @@ export function ActionPanel() {
       )}
       {!game.winner && myTurn && game.phase === 'command' && game.players[human].imperative !== undefined && <ImperativePicker />}
       {!game.winner && myTurn && game.phase === 'command' && human === 'marines' && <DoctrinePicker />}
-      {!game.winner && myTurn && lastRoundWarning(game, human) && (
-        <p className="rounded border border-rose-500 bg-rose-950/60 p-2 text-xs text-rose-100" role="alert">{lastRoundWarning(game, human)}</p>
-      )}
       {!game.winner && <StratagemsPanel />}
       {sel ? <UnitActions u={sel} /> : <p className="text-stone-400">{tr('Pick a unit on the field or in the list.')}</p>}
       <LastAttack />
@@ -507,6 +505,24 @@ function StratagemsPanel() {
         )}
         <p className="mt-1 text-[10px] text-stone-500">{tr('Each Stratagem — once per phase, one per unit per phase; they cannot be used on a Battle-shocked unit. Buttons are shown for all your units a Stratagem can be used on right now. Stratagems on the opponent’s turn (fire overwatch, smokescreen, heroic intervention) are offered by the game itself — in a pause, and only when they pay off.')}</p>
       </details>
+    </section>
+  )
+}
+
+/** An army is destroyed: the battle goes on to its last round, and the player can let the rest play itself. */
+function PlayOutNotice({ game, human }: { game: GameState; human: PlayerId }) {
+  const on = useStore((st) => st.playOut)
+  const setPlayOut = useStore((st) => st.setPlayOut)
+  const shared = useStore((st) => !!st.shared)
+  const gone = sidesOf(game).filter((p) => wipedOut(game, p))
+  if (!gone.length) return null
+  return (
+    <section className="rounded border border-amber-500 bg-amber-950/40 p-2 text-xs" role="status" aria-label={tr('Army destroyed')}>
+      <p className="font-semibold">{gone.length > 1 ? tr('Both armies are destroyed.') : gone[0] === human ? tr('Your army is destroyed.') : tr('The enemy army is destroyed.')}</p>
+      <p className="text-stone-300">{tr('The battle goes on to the end of round {maxRounds}: the army that is left plays its turns and scores, and the winner is decided on VP.', { maxRounds: game.maxRounds })}</p>
+      {!shared && (
+        <button className="btn mt-1" onClick={() => setPlayOut(!on)} aria-pressed={on}>{on ? tr('Stop playing out') : tr('Play out the battle automatically')}</button>
+      )}
     </section>
   )
 }

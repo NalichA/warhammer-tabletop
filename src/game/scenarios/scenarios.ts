@@ -329,7 +329,7 @@ const barricade = (id: string, poly: Vec[]): Terrain => ({ id, name: tr('Barrica
 const container = (id: string, poly: Vec[]): Terrain => ({ id, name: tr('Container'), kind: 'container', poly, obscuring: true })
 
 const VICTORY =
-  tr('Training (unofficial) rule: 5 rounds. From round 2, in their Command phase a player gets 5 VP for each controlled objective. The winner is whoever has more VP after round 5, or whoever destroyed the whole enemy army.')
+  tr('Training (unofficial) rule: 5 rounds. From round 2, in their Command phase a player gets 5 VP for each controlled objective. The winner is whoever has more VP after round 5. A destroyed army does not end the battle: the other one plays on to the end of round 5.')
 
 export const SCENARIOS: Scenario[] = [
   {

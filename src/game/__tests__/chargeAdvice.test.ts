@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { p2d6AtLeast } from '../ai/ai'
 import { chargeForecast, chargeWarning } from '../chargeAdvice'
-import { endPhaseWarning, lastRoundWarning } from '../../ui/guidance'
+import { endPhaseWarning } from '../../ui/guidance'
 import type { GameState } from '../types'
 import { battle, column, place } from './helpers'
 
@@ -54,29 +54,6 @@ describe('charge forecast', () => {
 })
 
 describe('reminders', () => {
-  const lastRound = (vp: [number, number], first: 'adeptus_mechanicus' | 'tyranids') => {
-    const s = battle('adeptus_mechanicus', 'tyranids', 'movement', 'adeptus_mechanicus')
-    s.round = s.maxRounds
-    s.firstPlayer = first
-    s.players.adeptus_mechanicus.vp = vp[0]
-    s.players.tyranids.vp = vp[1]
-    return s
-  }
-
-  it('last round, moving first and ahead on points: warns that a wiped-out army loses', () => {
-    const w = lastRound([20, 15], 'adeptus_mechanicus')
-    expect(lastRoundWarning(w, 'adeptus_mechanicus')).toContain('20:15')
-    expect(endPhaseWarning(w, 'adeptus_mechanicus')).toContain('Последний раунд')
-  })
-
-  it('no warning when the opponent has no turn left, or when behind', () => {
-    expect(lastRoundWarning(lastRound([20, 15], 'tyranids'), 'adeptus_mechanicus')).toBeNull()
-    expect(lastRoundWarning(lastRound([10, 15], 'adeptus_mechanicus'), 'adeptus_mechanicus')).toBeNull()
-    const early = lastRound([20, 15], 'adeptus_mechanicus')
-    early.round = 2
-    expect(lastRoundWarning(early, 'adeptus_mechanicus')).toBeNull()
-  })
-
   it('reminds about the Imperative before leaving the Command phase', () => {
     const s = battle('adeptus_mechanicus', 'tyranids', 'command', 'adeptus_mechanicus')
     s.players.adeptus_mechanicus.imperative = null

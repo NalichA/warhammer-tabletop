@@ -27,9 +27,9 @@ const GAMES: Record<string, Game> = {
 
 // recorded on feature/army-builder (bfe917d), before the speed-ups
 const RECORDED: Record<string, { actions: number; commands: string }> = {
-  // re-recorded: the AI now spends CP on core and army (detachment) Stratagems, on reactions in the opponent's turn, on Command Re-rolls mid-attack and Insane Bravery before the test, and on faction reactions when attacked, and on the detachment rules (doctrines, Hyper-adaptations, Rad-bombardment), and aggressive armies value a charge next turn (melee swarms close in), and characters join units (attached units, #64), and the tactical AI splits its fire (a unit shoots what is left at another target)
-  'patrol marines-orks standard': { actions: 89, commands: '3f4b41b8' },
-  'patrol aeldari-mechanicus beginner': { actions: 67, commands: '92063ce1' },
+  // re-recorded: the AI now spends CP on core and army (detachment) Stratagems, on reactions in the opponent's turn, on Command Re-rolls mid-attack and Insane Bravery before the test, and on faction reactions when attacked, and on the detachment rules (doctrines, Hyper-adaptations, Rad-bombardment), and aggressive armies value a charge next turn (melee swarms close in), and characters join units (attached units, #64), and the tactical AI splits its fire (a unit shoots what is left at another target), and a destroyed army no longer ends the battle (the two training games now run their five rounds)
+  'patrol marines-orks standard': { actions: 109, commands: 'c4566407' },
+  'patrol aeldari-mechanicus beginner': { actions: 98, commands: 'aba6f691' },
   '500 tyranids-necrons standard': { actions: 60, commands: 'b261dba1' },
   '1000 orks-aeldari standard': { actions: 40, commands: '50df90ce' },
 }
