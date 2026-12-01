@@ -11,7 +11,7 @@
 - **Online play for two people.** Peer-to-peer over WebRTC (PeerJS), host-authoritative, with no server of our own ([docs/multiplayer.md](docs/multiplayer.md)).
 - **Six armies** that can fight each other, and an original SVG board and token set drawn in code.
 - **Four interface languages** (English, Ukrainian, Polish, Russian) chosen from the system language ([docs/i18n.md](docs/i18n.md)).
-- Vitest unit, engine, AI, multiplayer and UI tests; React 19, Konva, Zustand, Vite and TypeScript (strict).
+- Vitest unit, engine, AI, multiplayer and UI tests; React 19, Konva, three.js (2.5D terrain), Zustand, Vite and TypeScript (strict).
 
 ## Scope
 
@@ -46,7 +46,7 @@ The board tells you what to do next. The banner at the top shows the next step, 
 
 
 1. On the start screen, choose a faction, scenario, AI level (Beginner / Standard) and a learning style: Step by step (lessons), With hints (contextual help) or On your own (minimal text). Lesson progress is kept in this browser.
-2. **Deployment:** “Start a new battle” first opens the setup step. Optionally rearrange the battlefield in “0. Battlefield”: add ruins, walls or craters, drag them, change their size, rotate or delete them. The layout is remembered per scenario in this browser; “Restore the terrain as in the scenario” restores the original. Drag your units inside the highlighted zone at your table edge and press “✓ Place” for each one, then “Start the battle ▶”. The right panel shows your army, the placement rules, progress and anything still blocking the start. “Quick start” skips this step.
+2. **Deployment:** “Start a new battle” first opens the setup step. Optionally rearrange the battlefield in “0. Battlefield”: add ruins, walls or woods, drag them, change their size, rotate or delete them. The layout is remembered per scenario in this browser; “Restore the terrain as in the scenario” restores the original. Drag your units inside the highlighted zone at your table edge and press “✓ Place” for each one, then “Start the battle ▶”. The right panel shows your army, the placement rules, progress and anything still blocking the start. “Quick start” skips this step.
 3. **Movement:** select your unit and drag a model.
    - By default the whole unit moves together; turn off “Move the whole unit” to place models one at a time.
    - The dashed circle shows how far the model can go. Red highlighting plus a reason means the position is illegal.
@@ -83,7 +83,7 @@ src/assets/manifest.ts token, terrain and board styles; resolves token art (phot
 src/assets/tokenArt.ts original SVG portraits
 src/ui/guidance.ts   next-step hints, actionable units, click-to-target (pure, tested)
 src/store.ts         Zustand orchestration: publishes the match state, UI state, undo snapshots, AI stepping, save/load
-src/ui/              Konva board and React panels
+src/ui/              Konva board, three.js 2.5D terrain (`TerrainGL`) and React panels
 ```
 
 - Commands are typed. `apply` validates first, then works on a `structuredClone`, so an invalid command never mutates state.

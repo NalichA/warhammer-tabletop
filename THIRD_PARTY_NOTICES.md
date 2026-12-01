@@ -6,13 +6,14 @@ The project's own source code is licensed under the [Apache License 2.0](LICENSE
 
 ## Software dependencies
 
-Installed from npm and pinned in `package-lock.json`. All **production** dependencies (the code that ships in the built app, 18 packages in total including transitive ones, checked with `npm ls --omit=dev --all`) use permissive licenses:
+Installed from npm and pinned in `package-lock.json`. All **production** dependencies (the code that ships in the built app, 19 packages in total including transitive ones, checked with `npm ls --omit=dev --all`) use permissive licenses:
 
 | Package | License | Copyright holder (from the package) |
 |---|---|---|
 | [react](https://github.com/facebook/react), react-dom | MIT | Meta Platforms, Inc. and affiliates |
 | [konva](https://github.com/konvajs/konva) | MIT | Eric Rowell (KineticJS) and Konva contributors |
 | [react-konva](https://github.com/konvajs/react-konva) | MIT | Anton Lavrenov |
+| [three](https://github.com/mrdoob/three.js) | MIT | three.js authors (loaded only for the 2.5D view) |
 | [zustand](https://github.com/pmndrs/zustand) | MIT | Paul Henschel |
 | [peerjs](https://github.com/peers/peerjs) | MIT | Michelle Bu and Eric Zhang |
 | Transitive: eventemitter3, peerjs-js-binarypack, sdp, scheduler, its-fine and type packages | MIT | their authors |

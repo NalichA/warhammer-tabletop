@@ -1,9 +1,9 @@
 import Konva from 'konva'
-import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Circle, Ellipse, Group, Image as KImage, Layer, Line, Rect, Shape, Stage, Text } from 'react-konva'
 import { BOARD_STYLE, FACTION_LINE, FACTION_STYLE, TERRAIN_STYLE, TOKENS, tokenImageFor } from '../assets/manifest'
 import { artFor, useUnitArt } from '../assets/unitArt'
-import { boxOf, fitBox, withBox, type Box } from '../game/terrainLayout'
+import { boxOf, fitBox, treeSpots, withBox, type Box } from '../game/terrainLayout'
 import { actor, moveAllowance, moveCommand, moveModeFor, shootPlan, validate } from '../game/engine'
 import { baseRadius, dist, edgeDistance, withinRange } from '../game/geometry/geometry'
 import { alive, CHARGE_RANGE, findUnit, fmt, hasAbility, isFlyer, leadingAbility, modelDatasheetId, modelDistance, OBJECTIVE_MARKER_MM, OBJECTIVE_RANGE, profileOf, radiusOf, sidesOf, weaponsOf } from '../game/gameState'
@@ -13,7 +13,6 @@ import { movePath } from '../game/rules/movement'
 import { objectiveStakes } from '../game/missionAdvice'
 import { passengersOf } from '../game/rules/transports'
 import { clampToRadius, fitBoard, screenToWorld, worldToScreen, zoomAt, type Viewport } from '../view/transform'
-import { TerrainBoxes } from './TerrainBoxes'
 import { canvasRatio, liftOf, stageBox, TILT_FIT, TOKEN_LIFT, tiltCss, tiltPoint, untiltPoint } from '../view/tilt'
 import { actedThisPhase, canActNow, deploymentHint, endPhaseWarning, nextPhaseLabel, nextStepHint, targetCommand } from './guidance'
 import { deploymentProblem, deploymentZone } from '../game/rules/deployment'
@@ -29,6 +28,21 @@ import { zonesOf } from '../game/rules/zones'
 const ZONE_COLOR: Record<ZoneTone, string> = { help: '#2dd4bf', harm: '#f43f5e', explosion: '#fb923c' }
 
 const flat = (pts: Vec[]) => pts.flatMap((p) => [p.x, p.y])
+
+/** The 2.5D terrain is WebGL (three.js): a separate chunk, fetched only when the tilted view is first switched on. */
+const TerrainGL = lazy(() => import('./TerrainGL'))
+
+/** True once the tilt has been on for the length of its CSS transition: the WebGL terrain uses the final angle, so it
+ * must not appear while the board is still turning. Turning the tilt off drops it at once. */
+function useTiltSettled(tilt: boolean): boolean {
+  const [settled, setSettled] = useState(false)
+  useEffect(() => {
+    if (!tilt) return
+    const t = setTimeout(() => setSettled(true), reducedMotion() ? 0 : 520)
+    return () => { clearTimeout(t); setSettled(false) }
+  }, [tilt])
+  return tilt && settled
+}
 
 /** Load one HTMLImageElement per URL, shared across all tokens. */
 function useImages(urls: string[]) {
@@ -113,15 +127,18 @@ export function Board() {
   const [hover, setHover] = useState<Hover | null>(null)
   const [allZones, setAllZones] = useState(false)
   const stageRef = useRef<Konva.Stage>(null)
-  const boxesRef = useRef<HTMLDivElement>(null)
+  const panRef = useRef<((dx: number, dy: number) => void) | null>(null)
   const [tilt, toggleTilt] = useTilt()
+  const glOn = useTiltSettled(tilt)
   const { sw, sh, ox, oy } = stageBox(size.w, size.h, tilt)
   // stage coordinates = root coordinates + (ox, oy); tilted, the board is fitted smaller around the root's centre
-  const view = vp ?? (() => {
+  // one object per viewport: the memoised tokens compare it by reference
+  const view = useMemo(() => {
+    if (vp) return vp
     const f = fitBoard(game.board, size.w, size.h, 32)
     const scale = tilt ? f.scale * TILT_FIT : f.scale
     return { scale, x: (size.w - game.board.width * scale) / 2 + ox, y: (size.h - game.board.height * scale) / 2 + oy }
-  })()
+  }, [vp, game.board, size.w, size.h, tilt, ox, oy])
   useTiltPointers(stageRef, ref, tilt, size.w, size.h)
   const css = tiltCss(size.h)
   useEffect(() => {
@@ -137,7 +154,7 @@ export function Board() {
   return (
     <div ref={ref} className="relative h-full w-full overflow-hidden bg-stone-800" data-testid="board">
       <div className="h-full w-full" style={css.wrap}>
-      <div className={`relative ${reducedMotion() ? '' : 'transition-transform duration-500'}`} style={{ width: sw, height: sh, left: -ox, top: -oy, ...(tilt ? { ...css.stage, transformStyle: 'preserve-3d', transformOrigin: `${size.w / 2 + ox}px ${size.h / 2 + oy}px`, willChange: 'transform' } : {}) }}>
+      <div className={`relative ${reducedMotion() ? '' : 'transition-transform duration-500'}`} style={{ width: sw, height: sh, left: -ox, top: -oy, ...(tilt ? { ...css.stage, transformOrigin: `${size.w / 2 + ox}px ${size.h / 2 + oy}px`, willChange: 'transform' } : {}) }}>
       <Stage
         ref={stageRef}
         width={sw}
@@ -149,11 +166,10 @@ export function Board() {
         draggable
         onDragMove={(e) => {
           // the 3D terrain follows the pan without a re-render
-          if (e.target === stageRef.current && boxesRef.current) boxesRef.current.style.transform = `translate(${e.target.x() - view.x}px, ${e.target.y() - view.y}px)`
+          if (e.target === stageRef.current) panRef.current?.(e.target.x() - view.x, e.target.y() - view.y)
         }}
         onDragEnd={(e) => {
           if (e.target !== stageRef.current) return
-          if (boxesRef.current) boxesRef.current.style.transform = ''
           setVp({ ...view, x: e.target.x(), y: e.target.y() })
         }}
         onWheel={(e) => {
@@ -164,9 +180,9 @@ export function Board() {
       >
         <BoardLayers game={game} view={view} tilt={tilt} stageRef={stageRef} setHover={setHover} sight={sight} hoverUnitId={hover?.unitId ?? null} allZones={allZones} />
       </Stage>
-      {tilt && <TerrainBoxes terrain={game.terrain} view={view} layerRef={boxesRef} />}
       </div>
       </div>
+      {glOn && <Suspense fallback={null}><TerrainGL terrain={game.terrain} view={view} ox={ox} oy={oy} w={size.w} h={size.h} panRef={panRef} /></Suspense>}
       {tilt && <div className="pointer-events-none absolute inset-0" style={{ background: 'linear-gradient(to bottom, rgba(6,23,43,0.75), rgba(6,23,43,0.35) 18%, transparent 42%)' }} />}
       <GuideBanner />
       {sight && <SightPanel sight={sight} zoneNotes={zoneNotes} />}
@@ -308,7 +324,7 @@ function GuideBanner() {
 }
 
 /** Terrain as an architectural plan: ruins = hatched walls with pillars, craters = contour lines. In the 2.5D view the
- * footprint stays as it is and `TerrainBoxes` stands the walls up over it. */
+ * footprint stays as it is and `TerrainGL` stands the walls up over it. */
 function TerrainShape({ t, editable, selected, onClick, onMove }: { t: Terrain; editable: boolean; selected: boolean; onClick: () => void; onMove: (b: Box, node: Konva.Node) => void }) {
   const b = boxOf(t)
   const style = TERRAIN_STYLE[t.kind]
@@ -350,17 +366,12 @@ function TerrainShape({ t, editable, selected, onClick, onMove }: { t: Terrain; 
       ) : t.kind === 'woods' ? (
         <>
           <Rect width={b.w} height={b.h} stroke={ink} strokeWidth={0.05} dash={[0.25, 0.12]} cornerRadius={0.4} listening={false} />
-          {Array.from({ length: Math.max(1, Math.floor(b.w / 1.2)) * Math.max(1, Math.floor(b.h / 1.2)) }, (_, i) => {
-            const cols = Math.max(1, Math.floor(b.w / 1.2))
-            const x = ((i % cols) + 0.5) * (b.w / cols) + (Math.floor(i / cols) % 2 ? 0.25 : -0.25)
-            const y = (Math.floor(i / cols) + 0.5) * (b.h / Math.max(1, Math.floor(b.h / 1.2)))
-            return (
-              <Group key={i} x={x} y={y} listening={false}>
-                <Circle radius={0.45} stroke={ink} strokeWidth={0.04} fill={ink} opacity={0.5} />
-                <Circle radius={0.08} fill={ink} />
-              </Group>
-            )
-          })}
+          {treeSpots(b).map(({ x, y }, i) => (
+            <Group key={i} x={x} y={y} listening={false}>
+              <Circle radius={0.45} stroke={ink} strokeWidth={0.04} fill={ink} opacity={0.5} />
+              <Circle radius={0.08} fill={ink} />
+            </Group>
+          ))}
         </>
       ) : t.kind === 'barricade' ? (
         <>
@@ -682,10 +693,168 @@ function CasualtyGhost({ c, flip, img, lift, setGhosts }: { c: Casualty; flip: b
   )
 }
 
+interface ModelTokenProps {
+  game: GameState
+  u: UnitState
+  m: ModelState
+  /** where it is drawn: the planned spot (draft) or its place */
+  pos: Vec
+  view: Viewport
+  tilt: boolean
+  selected: boolean
+  draggable: boolean
+  deploying: boolean
+  unplaced: boolean
+  actionable: boolean
+  acted: boolean
+  target: { cmd: Command; ok: boolean } | undefined
+  aimed: boolean
+  max: number
+  fly: boolean
+  flip: boolean
+  /** models riding inside, for a transport */
+  passengers: number
+  /** the planned move of the selected unit is illegal */
+  badMove: boolean
+  shoot: boolean
+  far: boolean
+  threat: boolean
+  img: HTMLImageElement | undefined
+  nodes: React.RefObject<Map<string, Konva.Group>>
+  setHover: (h: Hover | null) => void
+}
+
+/** One model on the table. Memoised with primitive props: dragging a unit re-renders only its own models, not the other
+ * hundreds, and the handlers below are created once per render of a model, so react-konva does not re-bind every node. */
+const ModelToken = memo(function ModelToken({ game, u, m, pos, view, tilt, selected, draggable, deploying, unplaced, actionable, acted, target, aimed, max, fly, flip, passengers, badMove, shoot, far, threat, img, nodes, setHover }: ModelTokenProps) {
+  const r = radiusOf(m)
+  const p = profileOf(m)
+  const moved = dist(pos, m.pos) > 0.01
+  // the way the model goes: straight, or around dense terrain it may not cross (its move is the detour's length)
+  const way = moved && !deploying ? movePath(game, u, r, m.pos, pos, fly) ?? { points: [m.pos, pos], length: dist(m.pos, pos) } : { points: [m.pos, pos], length: dist(m.pos, pos) }
+
+  const onClick = () => {
+    const st = useStore.getState()
+    if (st.measuring) {
+      st.setMeasurePoint({ p: st.draft[m.id] ?? m.pos, r, label: p.name })
+      return
+    }
+    if (target) {
+      // shooting for learners: first pick the target and read the breakdown, then "Fire"
+      if (target.ok && target.cmd.type === 'shoot' && st.settings.explain !== 'minimal') st.setAim(u.id)
+      else if (target.ok) st.dispatch(target.cmd)
+      else {
+        const v = validate(game, target.cmd)
+        if (!v.ok) st.setMessage(v.reason, 'error')
+      }
+      return
+    }
+    if (st.selectedUnitId !== u.id) st.select(u.id)
+  }
+  const onDragMove = (node: Konva.Node) => {
+    const st = useStore.getState()
+    const to = { x: node.x(), y: node.y() }
+    if (st.groupDrag) {
+      const dx = to.x - m.pos.x, dy = to.y - m.pos.y
+      const all: Record<string, Vec> = {}
+      for (const o of alive(u)) all[o.id] = { x: o.pos.x + dx, y: o.pos.y + dy }
+      st.setDraft(all)
+    } else st.setDraft({ [m.id]: to })
+  }
+  const setCursor = (e: Konva.KonvaEventObject<MouseEvent>, c: string) => {
+    const el = e.target.getStage()?.container()
+    if (el) el.style.cursor = c
+  }
+
+  return (
+    <Group>
+      {selected && draggable && !deploying && (
+        <Circle x={m.pos.x} y={m.pos.y} radius={max + r} stroke="#ffffff" strokeWidth={0.05} dash={[0.3, 0.2]} opacity={0.45} listening={false} />
+      )}
+      {moved && (
+        <>
+          <Circle x={m.pos.x} y={m.pos.y} radius={r} stroke="#ffffff" strokeWidth={0.05} dash={[0.15, 0.1]} opacity={0.6} listening={false} />
+          <Line points={flat(way.points)} stroke="#ffffff" strokeWidth={0.05} dash={[0.2, 0.1]} listening={false} />
+          {!deploying && <Text x={m.pos.x - 1} y={m.pos.y - r - 0.5} width={2} align="center" text={tr('{fmt}″ of {fmt2}″', { fmt: fmt(way.length), fmt2: fmt(max) })} fontSize={0.38} fill="#ffffff" shadowColor="black" shadowBlur={0.1} listening={false} />}
+        </>
+      )}
+      <Group
+        ref={(n) => { if (n) nodes.current.set(m.id, n); else nodes.current.delete(m.id) }}
+        x={pos.x}
+        y={pos.y}
+        draggable={draggable}
+        dragBoundFunc={(abs) => {
+          // deployment: board edges only; movement: also the move allowance
+          const w = screenToWorld(view, abs)
+          const c = clampToRadius(m.pos, w, max)
+          c.x = Math.min(game.board.width - r, Math.max(r, c.x))
+          c.y = Math.min(game.board.height - r, Math.max(r, c.y))
+          return worldToScreen(view, c)
+        }}
+        onDragStart={() => setHover(null)}
+        onDragMove={(e) => onDragMove(e.target)}
+        onDragEnd={(e) => onDragMove(e.target)}
+        onClick={(e) => { e.cancelBubble = true; onClick() }}
+        onTap={(e) => { e.cancelBubble = true; onClick() }}
+        onMouseEnter={(e) => { setCursor(e, draggable ? 'grab' : target ? (target.ok ? 'crosshair' : 'not-allowed') : 'pointer'); setHover({ unitId: u.id, modelId: m.id }) }}
+        onMouseLeave={(e) => { setCursor(e, 'default'); setHover(null) }}
+      >
+        {actionable && !selected && <Circle radius={r + 0.2} stroke="#4ade80" strokeWidth={0.09} dash={[0.25, 0.12]} listening={false} />}
+        {selected && <Circle radius={r + 0.2} stroke={badMove && moved ? '#ef4444' : '#facc15'} strokeWidth={0.12} listening={false} />}
+        {target && <Circle radius={r + 0.22} stroke={target.ok ? '#4ade80' : '#ef4444'} strokeWidth={target.ok ? 0.14 : 0.07} opacity={target.ok ? 1 : 0.6} listening={false} />}
+        {aimed && <Circle radius={r + 0.45} stroke="#facc15" strokeWidth={0.12} dash={[0.3, 0.15]} listening={false} />}
+        {shoot && <Circle radius={r + 0.22} stroke="#4ade80" strokeWidth={0.1} dash={[0.25, 0.12]} listening={false} />}
+        {far && <Circle radius={r + 0.22} stroke="#fbbf24" strokeWidth={0.07} dash={[0.12, 0.12]} listening={false} />}
+        {threat && <Circle radius={r + 0.42} stroke="#f43f5e" strokeWidth={0.06} dash={[0.08, 0.1]} listening={false} />}
+        <Group opacity={unplaced && !moved ? 0.75 : 1}>
+          <TokenFace m={m} owner={u.owner} flip={flip} img={img} lift={tilt ? TOKEN_LIFT : 0} />
+          {p.w > 1 && (
+            <Group x={0} y={r + 0.12} listening={false}>
+              <Rect x={-0.42} y={-0.2} width={0.84} height={0.36} fill={m.wounds < p.w ? '#b91c1c' : '#111827'} cornerRadius={0.1} opacity={0.9} />
+              <Text text={`${m.wounds}/${p.w}`} fontSize={0.28} fill="#fff" x={-0.42} y={-0.15} width={0.84} align="center" />
+            </Group>
+          )}
+        </Group>
+        {acted && (
+          <Group x={-r * 0.75} y={-r * 0.75} listening={false}>
+            <Circle radius={0.22} fill="#57534e" stroke="#fff" strokeWidth={0.04} />
+            <Text text="✓" fontSize={0.3} fill="#fff" x={-0.2} y={-0.15} width={0.4} align="center" />
+          </Group>
+        )}
+        {/* a transport shows how many models ride inside */}
+        {passengers > 0 && (
+          <Group x={-r * 0.75} y={r * 0.75} listening={false}>
+            <Rect x={-0.45} y={-0.2} width={0.9} height={0.38} fill="#92400e" cornerRadius={0.1} opacity={0.95} />
+            <Text text={`🚚${passengers}`} fontSize={0.28} fill="#fff" x={-0.45} y={-0.15} width={0.9} align="center" />
+          </Group>
+        )}
+        {u.battleShocked && (
+          <Group x={r * 0.75} y={-r * 0.75} listening={false}>
+            <Circle radius={0.22} fill="#dc2626" stroke="#fff" strokeWidth={0.04} />
+            <Text text="!" fontSize={0.32} fill="#fff" x={-0.2} y={-0.15} width={0.4} align="center" fontStyle="bold" />
+          </Group>
+        )}
+      </Group>
+    </Group>
+  )
+})
+
 function BoardLayers({ game, view, tilt, stageRef, setHover, sight, hoverUnitId, allZones }: { game: GameState; view: Viewport; tilt: boolean; stageRef: React.RefObject<Konva.Stage | null>; setHover: (h: Hover | null) => void; sight: Sight | null; hoverUnitId: string | null; allZones: boolean }) {
-  const st = useStore()
+  // selectors, not the whole store: a hover or a log line must not rebuild the board. Actions are read at call time.
+  const human = useStore((s) => s.settings.human)
+  const selectedUnitId = useStore((s) => s.selectedUnitId)
+  const draft = useStore((s) => s.draft)
+  const moveOptions = useStore((s) => s.moveOptions)
+  const shotOptions = useStore((s) => s.shotOptions)
+  const aimTargetId = useStore((s) => s.aimTargetId)
+  const customTokens = useStore((s) => s.customTokens)
+  const gameId = useStore((s) => s.match?.gameId)
+  const measuring = useStore((s) => s.measuring)
+  const measure = useStore((s) => s.measure)
+  const selectedTerrainId = useStore((s) => s.selectedTerrainId)
+  const deploying = useStore((s) => s.deploying)
   // turn plan: primary VP at stake on each objective, for the human
-  const stakes = useMemo(() => (game.mission && !st.deploying && !game.winner ? objectiveStakes(game, st.settings.human) : {}), [game, st.deploying, st.settings.human])
+  const stakes = useMemo(() => (game.mission && !deploying && !game.winner ? objectiveStakes(game, human) : {}), [game, deploying, human])
   const sightOf = useMemo(() => {
     const m = new Map<string, { shoot: boolean; far: boolean; threat: boolean }>()
     if (!sight) return m
@@ -696,13 +865,11 @@ function BoardLayers({ game, view, tilt, stageRef, setHover, sight, hoverUnitId,
     for (const r of sight.chargedBy) if (r.p >= 0.3) get(r.unitId).threat = true
     return m
   }, [sight])
-  const human = st.settings.human
-  const sel = game.units.find((u) => u.id === st.selectedUnitId) ?? null
+  const sel = game.units.find((u) => u.id === selectedUnitId) ?? null
   const mine = sel && sel.owner === human ? sel : null
-  const deploying = st.deploying
   const myTurn = !deploying && actor(game) === human && !game.winner
   const profileIds = [...new Set(game.units.flatMap((u) => u.models.map((m) => m.profileId)))]
-  const imageUrls = profileIds.map((id) => tokenImageFor(id, st.customTokens)).filter((x): x is string => !!x)
+  const imageUrls = profileIds.map((id) => tokenImageFor(id, customTokens)).filter((x): x is string => !!x)
   const images = useImages(imageUrls)
 
   // casualties stay on the table as ghosts and fall one after another (see CasualtyGhost)
@@ -717,14 +884,13 @@ function BoardLayers({ game, view, tilt, stageRef, setHover, sight, hoverUnitId,
   // models slide to their new place instead of jumping: the node is put back where it was seen last and tweened
   const nodes = useRef(new Map<string, Konva.Group>())
   const motion = useRef({ gid: undefined as string | undefined, last: new Map<string, Vec>(), shown: new Map<string, Vec>(), tweens: new Map<string, Konva.Tween>() })
-  const gameId = st.match?.gameId
   useLayoutEffect(() => {
     const mo = motion.current
     if (mo.gid !== gameId) { mo.gid = gameId; mo.last.clear(); mo.shown.clear() }
     const still = !!deploying || reducedMotion()
     for (const u of game.units)
       for (const m of alive(u)) {
-        const to = st.draft[m.id] ?? m.pos
+        const to = draft[m.id] ?? m.pos
         const prev = mo.last.get(m.id)
         mo.last.set(m.id, to)
         if (prev && prev.x === to.x && prev.y === to.y) continue
@@ -734,7 +900,7 @@ function BoardLayers({ game, view, tilt, stageRef, setHover, sight, hoverUnitId,
         mo.shown.set(m.id, to)
         const node = nodes.current.get(m.id)
         // dragging (a draft) moves the node itself; arrivals have nowhere to slide from
-        if (!node || !from || still || st.draft[m.id]) continue
+        if (!node || !from || still || draft[m.id]) continue
         const d = dist(from, to)
         if (d < 0.01) continue
         node.position(from)
@@ -749,16 +915,16 @@ function BoardLayers({ game, view, tilt, stageRef, setHover, sight, hoverUnitId,
   useEffect(() => () => motion.current.tweens.forEach((t) => t.destroy()), [])
 
   const canDrag = (u: UnitState) =>
-    !st.measuring && u.owner === human && sel?.id === u.id && (deploying ? true : myTurn && game.phase === 'movement' && u.move === 'none')
+    !measuring && u.owner === human && sel?.id === u.id && (deploying ? true : myTurn && game.phase === 'movement' && u.move === 'none')
 
   const draftValidity = useMemo(() => {
-    if (!mine || Object.keys(st.draft).length === 0) return null
+    if (!mine || Object.keys(draft).length === 0) return null
     if (deploying) {
-      const why = deploymentProblem(game, mine, st.draft)
+      const why = deploymentProblem(game, mine, draft)
       return why ? { ok: false as const, reason: why } : { ok: true as const }
     }
-    return validate(game, moveCommand(game, mine, st.draft, st.moveOptions))
-  }, [game, mine, st.draft, st.moveOptions, deploying])
+    return validate(game, moveCommand(game, mine, draft, moveOptions))
+  }, [game, mine, draft, moveOptions, deploying])
 
   // per enemy unit: the command a click would issue and whether it's legal
   const targets = useMemo(() => {
@@ -768,11 +934,11 @@ function BoardLayers({ game, view, tilt, stageRef, setHover, sight, hoverUnitId,
       if (e.owner === human) continue
       const cmd = targetCommand(game, mine, e)
       if (!cmd) continue
-      const full = cmd.type === 'shoot' ? { ...cmd, ...st.shotOptions } : cmd
+      const full = cmd.type === 'shoot' ? { ...cmd, ...shotOptions } : cmd
       out[e.id] = { cmd: full, ok: validate(game, full).ok }
     }
     return out
-  }, [game, mine, myTurn, human, st.shotOptions])
+  }, [game, mine, myTurn, human, shotOptions])
 
   const pointerWorld = () => {
     const p = stageRef.current?.getPointerPosition()
@@ -780,6 +946,7 @@ function BoardLayers({ game, view, tilt, stageRef, setHover, sight, hoverUnitId,
   }
 
   const onBackgroundClick = () => {
+    const st = useStore.getState()
     if (st.arriving) {
       const p = pointerWorld()
       if (p) st.arriveAt(p)
@@ -790,131 +957,35 @@ function BoardLayers({ game, view, tilt, stageRef, setHover, sight, hoverUnitId,
     if (p) st.setMeasurePoint({ p, r: 0 })
   }
 
-  const onModelClick = (u: UnitState, m: ModelState) => {
-    if (st.measuring) {
-      st.setMeasurePoint({ p: st.draft[m.id] ?? m.pos, r: radiusOf(m), label: profileOf(m).name })
-      return
-    }
-    const t = targets[u.id]
-    if (t) {
-      // shooting for learners: first pick the target and read the breakdown, then "Fire"
-      if (t.ok && t.cmd.type === 'shoot' && st.settings.explain !== 'minimal') st.setAim(u.id)
-      else if (t.ok) st.dispatch(t.cmd)
-      else {
-        const v = validate(game, t.cmd)
-        if (!v.ok) st.setMessage(v.reason, 'error')
-      }
-      return
-    }
-    if (st.selectedUnitId !== u.id) st.select(u.id)
-  }
-
-  const onDragMove = (u: UnitState, m: ModelState, node: Konva.Node) => {
-    const p = { x: node.x(), y: node.y() }
-    if (st.groupDrag) {
-      const dx = p.x - m.pos.x, dy = p.y - m.pos.y
-      const all: Record<string, Vec> = {}
-      for (const o of alive(u)) all[o.id] = { x: o.pos.x + dx, y: o.pos.y + dy }
-      st.setDraft(all)
-    } else st.setDraft({ [m.id]: p })
-  }
-
-  const setCursor = (e: Konva.KonvaEventObject<MouseEvent>, c: string) => {
-    const el = e.target.getStage()?.container()
-    if (el) el.style.cursor = c
-  }
-
   // the selected unit is drawn last, on top: a model dragged onto another unit's model stays grabbable (a click would
   // otherwise hit the model above it, select that unit and drop the planned move)
   const drawOrder = sel ? [...game.units.filter((u) => u.id !== sel.id), ...game.units.filter((u) => u.id === sel.id)] : game.units
+  const embarkedAny = (game.embarked?.length ?? 0) > 0
   const modelNodes = drawOrder.map((u) => {
     const draggable = canDrag(u)
-    const max = deploying ? Infinity : moveAllowance(game, u, u.id === st.selectedUnitId ? st.moveOptions : { fly: false, swift: false })
+    const max = deploying ? Infinity : moveAllowance(game, u, u.id === selectedUnitId ? moveOptions : { fly: false, swift: false })
     const unplaced = !!deploying && u.owner === human && !deploying.placed.includes(u.id)
     const actionable = unplaced || (myTurn && u.owner === human && canActNow(game, u))
     const acted = myTurn && u.owner === human && actedThisPhase(game, u)
     const target = targets[u.id]
+    const selected = sel?.id === u.id
+    const seen = sightOf.get(u.id)
+    const passengers = embarkedAny ? passengersOf(game, u.id).reduce((a, x) => a + alive(x).length, 0) : 0
     return alive(u).map((m) => {
-      const r = radiusOf(m)
-      const pos = st.draft[m.id] ?? m.pos
-      const p = profileOf(m)
-      const selected = sel?.id === u.id
-      const moved = dist(pos, m.pos) > 0.01
-      // the way the model goes: straight, or around dense terrain it may not cross (its move is the detour's length)
-      const way = moved && !deploying ? movePath(game, u, r, m.pos, pos, st.moveOptions.fly) ?? { points: [m.pos, pos], length: dist(m.pos, pos) } : { points: [m.pos, pos], length: dist(m.pos, pos) }
-      const img = images[tokenImageFor(m.profileId, st.customTokens) ?? '']
+      const pos = draft[m.id] ?? m.pos
       // built-in art faces east (+x); the army on the east side is flipped so both armies face each other (user photos are never flipped)
-      const flip = sidesOf(game)[1] === u.owner && !st.customTokens[m.profileId]
+      const flip = sidesOf(game)[1] === u.owner && !customTokens[m.profileId]
       return { y: pos.y, selected, node: (
-        <Group key={m.id}>
-          {selected && draggable && !deploying && (
-            <Circle x={m.pos.x} y={m.pos.y} radius={max + r} stroke="#ffffff" strokeWidth={0.05} dash={[0.3, 0.2]} opacity={0.45} listening={false} />
-          )}
-          {moved && (
-            <>
-              <Circle x={m.pos.x} y={m.pos.y} radius={r} stroke="#ffffff" strokeWidth={0.05} dash={[0.15, 0.1]} opacity={0.6} listening={false} />
-              <Line points={flat(way.points)} stroke="#ffffff" strokeWidth={0.05} dash={[0.2, 0.1]} listening={false} />
-              {!deploying && <Text x={m.pos.x - 1} y={m.pos.y - r - 0.5} width={2} align="center" text={tr('{fmt}″ of {fmt2}″', { fmt: fmt(way.length), fmt2: fmt(max) })} fontSize={0.38} fill="#ffffff" shadowColor="black" shadowBlur={0.1} listening={false} />}
-            </>
-          )}
-          <Group
-            ref={(n) => { if (n) nodes.current.set(m.id, n); else nodes.current.delete(m.id) }}
-            x={pos.x}
-            y={pos.y}
-            draggable={draggable}
-            dragBoundFunc={(abs) => {
-              // deployment: board edges only; movement: also the move allowance
-              const w = screenToWorld(view, abs)
-              const c = clampToRadius(m.pos, w, max)
-              c.x = Math.min(game.board.width - r, Math.max(r, c.x))
-              c.y = Math.min(game.board.height - r, Math.max(r, c.y))
-              return worldToScreen(view, c)
-            }}
-            onDragStart={() => setHover(null)}
-            onDragMove={(e) => onDragMove(u, m, e.target)}
-            onDragEnd={(e) => onDragMove(u, m, e.target)}
-            onClick={(e) => { e.cancelBubble = true; onModelClick(u, m) }}
-            onTap={(e) => { e.cancelBubble = true; onModelClick(u, m) }}
-            onMouseEnter={(e) => { setCursor(e, draggable ? 'grab' : target ? (target.ok ? 'crosshair' : 'not-allowed') : 'pointer'); setHover({ unitId: u.id, modelId: m.id }) }}
-            onMouseLeave={(e) => { setCursor(e, 'default'); setHover(null) }}
-          >
-            {actionable && !selected && <Circle radius={r + 0.2} stroke="#4ade80" strokeWidth={0.09} dash={[0.25, 0.12]} listening={false} />}
-            {selected && <Circle radius={r + 0.2} stroke={draftValidity && !draftValidity.ok && moved ? '#ef4444' : '#facc15'} strokeWidth={0.12} listening={false} />}
-            {target && <Circle radius={r + 0.22} stroke={target.ok ? '#4ade80' : '#ef4444'} strokeWidth={target.ok ? 0.14 : 0.07} opacity={target.ok ? 1 : 0.6} listening={false} />}
-            {st.aimTargetId === u.id && <Circle radius={r + 0.45} stroke="#facc15" strokeWidth={0.12} dash={[0.3, 0.15]} listening={false} />}
-            {sightOf.get(u.id)?.shoot && <Circle radius={r + 0.22} stroke="#4ade80" strokeWidth={0.1} dash={[0.25, 0.12]} listening={false} />}
-            {sightOf.get(u.id)?.far && <Circle radius={r + 0.22} stroke="#fbbf24" strokeWidth={0.07} dash={[0.12, 0.12]} listening={false} />}
-            {sightOf.get(u.id)?.threat && <Circle radius={r + 0.42} stroke="#f43f5e" strokeWidth={0.06} dash={[0.08, 0.1]} listening={false} />}
-            <Group opacity={unplaced && !moved ? 0.75 : 1}>
-            <TokenFace m={m} owner={u.owner} flip={flip} img={img} lift={tilt ? TOKEN_LIFT : 0} />
-            {p.w > 1 && (
-              <Group x={0} y={r + 0.12} listening={false}>
-                <Rect x={-0.42} y={-0.2} width={0.84} height={0.36} fill={m.wounds < p.w ? '#b91c1c' : '#111827'} cornerRadius={0.1} opacity={0.9} />
-                <Text text={`${m.wounds}/${p.w}`} fontSize={0.28} fill="#fff" x={-0.42} y={-0.15} width={0.84} align="center" />
-              </Group>
-            )}
-            </Group>
-            {acted && (
-              <Group x={-r * 0.75} y={-r * 0.75} listening={false}>
-                <Circle radius={0.22} fill="#57534e" stroke="#fff" strokeWidth={0.04} />
-                <Text text="✓" fontSize={0.3} fill="#fff" x={-0.2} y={-0.15} width={0.4} align="center" />
-              </Group>
-            )}
-            {/* a transport shows how many models ride inside */}
-            {(game.embarked?.length ?? 0) > 0 && passengersOf(game, u.id).length > 0 && (
-              <Group x={-r * 0.75} y={r * 0.75} listening={false}>
-                <Rect x={-0.45} y={-0.2} width={0.9} height={0.38} fill="#92400e" cornerRadius={0.1} opacity={0.95} />
-                <Text text={`🚚${passengersOf(game, u.id).reduce((a, x) => a + alive(x).length, 0)}`} fontSize={0.28} fill="#fff" x={-0.45} y={-0.15} width={0.9} align="center" />
-              </Group>
-            )}
-            {u.battleShocked && (
-              <Group x={r * 0.75} y={-r * 0.75} listening={false}>
-                <Circle radius={0.22} fill="#dc2626" stroke="#fff" strokeWidth={0.04} />
-                <Text text="!" fontSize={0.32} fill="#fff" x={-0.2} y={-0.15} width={0.4} align="center" fontStyle="bold" />
-              </Group>
-            )}
-          </Group>
-        </Group>
+        <ModelToken
+          key={m.id}
+          game={game} u={u} m={m} pos={pos} view={view} tilt={tilt}
+          selected={selected} draggable={draggable} deploying={!!deploying} unplaced={unplaced} actionable={actionable} acted={acted}
+          target={target} aimed={aimTargetId === u.id} max={max} fly={moveOptions.fly} flip={flip} passengers={passengers}
+          badMove={!!draftValidity && !draftValidity.ok}
+          shoot={!!seen?.shoot} far={!!seen?.far} threat={!!seen?.threat}
+          img={images[tokenImageFor(m.profileId, customTokens) ?? '']}
+          nodes={nodes} setHover={setHover}
+        />
       ) }
     })
   })
@@ -923,18 +994,18 @@ function BoardLayers({ game, view, tilt, stageRef, setHover, sight, hoverUnitId,
 
   // ability zones (auras and the like): of the selected unit, the unit under the pointer, or all of them
   const zones = useMemo(() => {
-    const g = withDraft(game, st.draft)
+    const g = withDraft(game, draft)
     const pick = (id: string | null) => (id ? g.units.find((u) => u.id === id) : undefined)
-    const sources = allZones ? g.units.filter((u) => zonesOf(g, u).length) : [pick(st.selectedUnitId), pick(hoverUnitId)].filter((u): u is UnitState => !!u)
+    const sources = allZones ? g.units.filter((u) => zonesOf(g, u).length) : [pick(selectedUnitId), pick(hoverUnitId)].filter((u): u is UnitState => !!u)
     const shapes = new Map<string, ZoneShape>()
     for (const sh of zoneShapes(g, sources)) shapes.set(sh.key, sh)
     const hovered = pick(hoverUnitId)
     if (hovered) for (const sh of zoneShapes(g, [hovered], true)) shapes.set(sh.key, sh)
     const list = [...shapes.values()]
     // Machine Vengeance: a line from Cawl to his target while either of them is selected or hovered
-    const links = vengeanceLinks(g, allZones ? g.units : [pick(st.selectedUnitId), hovered].filter((u): u is UnitState => !!u))
+    const links = vengeanceLinks(g, allZones ? g.units : [pick(selectedUnitId), hovered].filter((u): u is UnitState => !!u))
     return { shapes: list, badges: zoneBadges(g, new Set(list.map((x) => x.key))), links, game: g }
-  }, [game, st.draft, st.selectedUnitId, hoverUnitId, allZones])
+  }, [game, draft, selectedUnitId, hoverUnitId, allZones])
   const zoneNodes = deploying ? [] : zones.shapes.map((z) => (
     <Group key={z.key} listening={false}>
       <Shape
@@ -991,7 +1062,7 @@ function BoardLayers({ game, view, tilt, stageRef, setHover, sight, hoverUnitId,
         overlays.push(<Circle key={`chg-${m.id}`} x={m.pos.x} y={m.pos.y} radius={CHARGE_RANGE + radiusOf(m)} stroke="#f97316" strokeWidth={0.05} opacity={0.3} listening={false} />)
   }
 
-  const meas = st.measure
+  const meas = measure
   const measureNode = meas.a && (
     <Group listening={false}>
       <Circle x={meas.a.p.x} y={meas.a.p.y} radius={0.15} fill="#fde047" />
@@ -1028,7 +1099,7 @@ function BoardLayers({ game, view, tilt, stageRef, setHover, sight, hoverUnitId,
   const onTerrainMove = (t: Terrain, b: Box, node: Konva.Node) => {
     const fitted = fitBox(b, game.board)
     node.position({ x: fitted.x, y: fitted.y })
-    st.editTerrain(game.terrain.map((x) => (x.id === t.id ? withBox(x, fitted) : x)))
+    useStore.getState().editTerrain(game.terrain.map((x) => (x.id === t.id ? withBox(x, fitted) : x)))
   }
 
   return (
@@ -1042,7 +1113,7 @@ function BoardLayers({ game, view, tilt, stageRef, setHover, sight, hoverUnitId,
           </>
         )}
         <Rect x={-0.3} y={-0.3} width={game.board.width + 0.6} height={game.board.height + 0.6} fill={BOARD_STYLE.edge} cornerRadius={0.2} />
-        <Rect x={0} y={0} width={game.board.width} height={game.board.height} fill={BOARD_STYLE.mat} stroke={BOARD_STYLE.ink} strokeWidth={0.06} onClick={() => { onBackgroundClick(); if (deploying) st.selectTerrain(null) }} onTap={onBackgroundClick} />
+        <Rect x={0} y={0} width={game.board.width} height={game.board.height} fill={BOARD_STYLE.mat} stroke={BOARD_STYLE.ink} strokeWidth={0.06} onClick={() => { onBackgroundClick(); if (deploying) useStore.getState().selectTerrain(null) }} onTap={onBackgroundClick} />
         {sidesOf(game).map((p, i) => {
           const zone = deploymentZone(game, sidesOf(game)[i])
           const own = p === human
@@ -1062,9 +1133,9 @@ function BoardLayers({ game, view, tilt, stageRef, setHover, sight, hoverUnitId,
           <TerrainShape
             key={t.id}
             t={t}
-            editable={!!deploying && !st.measuring}
-            selected={!!deploying && st.selectedTerrainId === t.id}
-            onClick={() => { onBackgroundClick(); if (deploying) st.selectTerrain(t.id) }}
+            editable={!!deploying && !measuring}
+            selected={!!deploying && selectedTerrainId === t.id}
+            onClick={() => { onBackgroundClick(); if (deploying) useStore.getState().selectTerrain(t.id) }}
             onMove={(b, node) => onTerrainMove(t, b, node)}
           />
         ))}
@@ -1098,7 +1169,7 @@ function BoardLayers({ game, view, tilt, stageRef, setHover, sight, hoverUnitId,
       <Layer>
         {unitsRendered}
         {badgeNodes}
-        {ghosts.map((c) => <CasualtyGhost key={c.model.id} c={c} flip={sidesOf(game)[1] === c.owner && !st.customTokens[c.model.profileId]} img={images[tokenImageFor(c.model.profileId, st.customTokens) ?? '']} lift={tilt ? TOKEN_LIFT : 0} setGhosts={setGhosts} />)}
+        {ghosts.map((c) => <CasualtyGhost key={c.model.id} c={c} flip={sidesOf(game)[1] === c.owner && !customTokens[c.model.profileId]} img={images[tokenImageFor(c.model.profileId, customTokens) ?? '']} lift={tilt ? TOKEN_LIFT : 0} setGhosts={setGhosts} />)}
         {measureNode}
       </Layer>
     </>
