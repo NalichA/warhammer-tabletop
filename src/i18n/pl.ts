@@ -1148,6 +1148,7 @@ const catalog: Catalog = {
   "Fireknife: re-roll hits (target at full strength)": "Ognisty Nóż: przerzut trafień (cel w pełnym składzie)",
   "Firing Deck X: when this transport shoots, up to X embarked models each fire one ranged weapon with it, measured from the transport (Dunerider and Rhino 2, Battlewagon 11, Trukk 12).": "Pokład ogniowy X (Firing Deck X): gdy transport strzela, do X modeli w środku strzela razem z nim — każdy z jednej broni dystansowej, odległość od transportu (Dunerider i Rhino — 2, Battlewagon — 11, Trukk — 12).",
   "Firing line": "Linia ognia",
+  "First answer the question on the card, then choose “Play on from this position”.": "Najpierw odpowiedz na pytanie na karcie, potem wybierz „Graj dalej z tej pozycji”.",
   "First declare an Advance and roll a D6.": "Najpierw zadeklaruj natarcie i rzuć D6.",
   "First finish placing the army.": "Najpierw dokończ rozstawianie armii.",
   "First finish the declared charge: choose targets or give up the move.": "Najpierw dokończ zadeklarowaną szarżę (charge): wybierz cele lub zrezygnuj z ruchu.",

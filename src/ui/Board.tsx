@@ -27,7 +27,7 @@ import { casualties, moveSeconds, reducedMotion, type Casualty } from '../view/a
 import { dragZoneNotes, vengeanceLinks, withDraft, zoneBadges, zoneShapes, type ZoneShape, type ZoneTone } from '../view/zones'
 import { zonesOf } from '../game/rules/zones'
 import { DicePanel, ExamPanel, PhaseChecklist, PuzzleCard, TeacherCard } from './Exam'
-import { hintsOn, useAids } from './aids'
+import { boardHints, hintsOn, useAids } from './aids'
 
 /** Colours of ability zones: a bonus, a penalty, an explosion. */
 const ZONE_COLOR: Record<ZoneTone, string> = { help: '#2dd4bf', harm: '#f43f5e', explosion: '#fb923c' }
@@ -157,7 +157,7 @@ export function Board() {
   const sight = useSightPreview()
   const zoneNotes = useZoneNotes()
   const tabletop = useStore((s) => !!s.settings.tabletop)
-  const hints = useAids()
+  const hints = useStore((s) => hintsOn(s.settings))
   const toggleHints = useStore((s) => s.toggleHints)
   const ownDice = useStore((s) => !!s.settings.ownDice)
   const toggleOwnDice = useStore((s) => s.toggleOwnDice)
@@ -343,6 +343,8 @@ function GuideBanner() {
     ? { text: tr('Attack review: press “Next ▶” to go through the rolls step by step. The game is waiting for you.'), tone: 'info' as const }
     : st.deploying
     ? deploymentHint(st.game!, st.settings.human, { selectedUnitId: st.selectedUnitId, draft: st.draft, placed: st.deploying.placed })
+    : st.puzzle
+    ? { text: tr('First answer the question on the card, then choose “Play on from this position”.'), tone: 'info' as const }
     : tableHint(st) ?? nextStepHint(st.game!, st.settings.human, { ...st, aimFirst: st.settings.explain !== 'minimal' })
   const tone = {
     info: 'border-stone-400',
@@ -483,7 +485,7 @@ function Legend({ allZones, setAllZones }: { allZones: boolean; setAllZones: (v:
 
 function ActionBar() {
   const st = useStore()
-  const aids = hintsOn(st.settings)
+  const aids = boardHints(st)
   // tabletop mode: an illegal action is never greyed out — trying it brings the teacher
   const tabletop = !!st.settings.tabletop
   const game = st.game!
@@ -645,7 +647,7 @@ function ModelTooltip({ hover, view, width, project }: { hover: Hover; view: Vie
   const sel = st.selectedUnitId ? findUnit(game, st.selectedUnitId) : undefined
   const human = st.settings.human
   const lines: { text: string; cls?: string }[] = []
-  const aids = hintsOn(st.settings)
+  const aids = boardHints(st)
   if (aids && sel && sel.owner === human && u.owner !== human && actor(game) === human) {
     const d = Math.min(...alive(sel).map((a) => modelDistance(a, m)))
     lines.push({ text: tr('To “{name}”: {fmt}″ (from the base edge)', { name: sel.name, fmt: fmt(d) }) })

@@ -1148,6 +1148,7 @@ const catalog: Catalog = {
   "Fireknife: re-roll hits (target at full strength)": "Вогняний ніж: перекидання влучань (ціль у повному складі)",
   "Firing Deck X: when this transport shoots, up to X embarked models each fire one ranged weapon with it, measured from the transport (Dunerider and Rhino 2, Battlewagon 11, Trukk 12).": "Вогнева палуба X (Firing Deck X): коли транспорт стріляє, до X моделей усередині стріляють разом із ним — кожна з однієї зброї дальнього бою, дистанція від транспорту (Дюнорайдер і Ріно — 2, Баттлвагон — 11, Трак — 12).",
   "Firing line": "Вогневий рубіж",
+  "First answer the question on the card, then choose “Play on from this position”.": "Спочатку дай відповідь на запитання на картці, потім вибери «Грати далі з цієї позиції».",
   "First declare an Advance and roll a D6.": "Спочатку оголосіть просування й киньте D6.",
   "First finish placing the army.": "Спочатку завершіть розстановку армії.",
   "First finish the declared charge: choose targets or give up the move.": "Спочатку завершіть оголошену атаку (charge): оберіть цілі або відмовтеся від переміщення.",

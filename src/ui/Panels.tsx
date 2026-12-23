@@ -1178,7 +1178,7 @@ export function BottomPanel() {
         <span className="min-w-0 flex-1 truncate text-stone-400">
           {st.layout.log ? `${scenarioById(game.scenarioId).name} · ${tr('Keys: Enter — confirm the move, Esc — cancel, R — ruler.')}` : last ? tr('R{round} · {summary}', { round: last.round, summary: diceText(last.summary) }) : ''}
         </span>
-        {!st.shared && <button className="cursor-pointer px-2 py-1 text-stone-400 hover:text-stone-100" onClick={() => { if (confirm(tr('Restart the scenario? The current progress (autosave) will be replaced.'))) st.newGame() }} title={tr('Restart the scenario')}>{tr('⟲ Restart')}</button>}
+        {!st.shared && <button className="cursor-pointer px-2 py-1 text-stone-400 hover:text-stone-100" onClick={() => { if (st.practice) st.startPuzzle(st.practice.id); else if (confirm(tr('Restart the scenario? The current progress (autosave) will be replaced.'))) st.newGame() }} title={tr('Restart the scenario')}>{tr('⟲ Restart')}</button>}
       </div>
     </div>
   )

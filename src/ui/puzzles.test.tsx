@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
-import { useStore } from '../store'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { deserialize, readStorage } from '../game/persistence'
+import { AUTOSAVE_KEY, useStore } from '../store'
+import { boardHints } from './aids'
 import { PuzzleCard } from './Exam'
 import { PUZZLES, puzzleById } from './puzzles'
 
@@ -35,5 +37,80 @@ describe('situations against the Necrons', () => {
     expect(screen.getByText('✓ Верно.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Играть дальше с этой позиции' }))
     expect(useStore.getState().puzzle).toBeNull()
+  })
+})
+
+describe('a situation and the player’s own battle', () => {
+  const st = () => useStore.getState()
+  const saved = () => {
+    const r = deserialize(readStorage(AUTOSAVE_KEY))
+    if (!r.ok) throw new Error(r.reason)
+    return r.file
+  }
+  /** The situation's Venatari declare a volley at the Doomsday Ark: the exam before it opens. */
+  const declareVolley = () => {
+    const unit = (id: string) => st().game!.units.find((u) => u.datasheetId === id)!.id
+    st().dispatch({ type: 'shoot', unitId: unit('venatari'), targetId: unit('doomsdayArk') })
+    expect(st().quiz).not.toBeNull()
+  }
+  let ownId = ''
+
+  beforeEach(() => {
+    localStorage.clear()
+    st().quit()
+    st().setSettings({ human: 'adeptus_mechanicus', opponent: 'necrons', scenarioId: 'combat-patrol', tabletop: false, hideHints: false, ownDice: false, explain: 'standard' })
+    st().newGame()
+    ownId = st().match!.gameId
+    st().quit()
+  })
+
+  it('left without an answer, it does not stay over the battle continued from the menu', () => {
+    st().startPuzzle('lances')
+    st().quit()
+    expect(st().puzzle).toBeNull()
+    expect(st().load(AUTOSAVE_KEY)).toBe(true)
+    expect(st().match!.gameId).toBe(ownId)
+    const { container } = render(<PuzzleCard />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('loading a battle over a situation drops its open questions', () => {
+    st().startPuzzle('lances')
+    st().closePuzzle()
+    declareVolley()
+    st().load(AUTOSAVE_KEY)
+    expect(st()).toMatchObject({ quiz: null, puzzle: null, practice: null, teach: null, diceAsk: null })
+  })
+
+  it('played on, it never replaces the autosaved battle', () => {
+    st().startPuzzle('lances')
+    st().closePuzzle()
+    declareVolley()
+    st().resolveQuiz(true)
+    expect(st().match!.history.length).toBeGreaterThan(0)
+    expect(saved().match.gameId).toBe(ownId)
+    // the player's own next battle is autosaved again
+    st().quit()
+    st().newGame()
+    expect(st().match!.gameId).not.toBe(ownId)
+    expect(saved().match.gameId).toBe(st().match!.gameId)
+  })
+
+  it('gives the player’s setup back on leaving, also after several situations in a row', () => {
+    st().startPuzzle('lances')
+    st().startPuzzle('auramite')
+    expect(st().settings).toMatchObject({ human: 'adeptus_custodes', tabletop: true })
+    st().toggleOwnDice() // a preference changed on the way is kept
+    st().quit()
+    expect(st().settings).toMatchObject({ human: 'adeptus_mechanicus', opponent: 'necrons', scenarioId: 'combat-patrol', tabletop: false, ownDice: true })
+  })
+
+  it('gives no hints and takes no actions until its card is closed', () => {
+    st().startPuzzle('lances')
+    expect(boardHints(st())).toBe(false)
+    expect(st().dispatch({ type: 'endPhase' })).toBe(false)
+    expect(st().game!.phase).toBe('shooting')
+    st().closePuzzle()
+    expect(boardHints(st())).toBe(true)
   })
 })
