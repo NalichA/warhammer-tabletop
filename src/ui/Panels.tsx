@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { FACTION_STYLE, TOKENS, tokenImageFor } from '../assets/manifest'
 import { artFor, useUnitArt } from '../assets/unitArt'
 import { ABILITY_TEXT, DATASHEETS, FACTION_NAME, PROFILES } from '../game/data/datasheets'
@@ -44,10 +44,11 @@ import { adviceLine, adviceWarnings, shotAdvice, type TargetAdvice } from '../ga
 import { chargeForecast, forecastLine } from '../game/chargeAdvice'
 import { DeployPresetCards } from './DeployPresets'
 import { scoreText } from './score'
-import { explainStep, LESSONS, PHASE_GOAL, PHASE_HELP, PHASE_NEXT, showAt, STAT_HELP, UNIT_ROLE } from './help'
-import { canActNow, cpReminder, draftDistance, nextPhaseLabel, PHASE_SHORT, phaseStatus } from './guidance'
+import { diceText, explainStep, LESSONS, plain, PHASE_GOAL, PHASE_HELP, PHASE_NEXT, showAt, STAT_HELP, UNIT_ROLE } from './help'
+import { canActNow, cpReminder, draftDistance, nextPhase, nextPhaseLabel, PHASE_SHORT, phaseStatus, skipsIdle } from './guidance'
 import { fileToTokenDataUrl } from './imageUpload'
 import { UnitRoleTips } from './UnitRoleTips'
+import { useAids } from './aids'
 import { leaveRoom } from '../multiplayer/session'
 import { turnPlan, type PlanKind } from '../game/missionAdvice'
 import { quote, tr } from '../i18n/index'
@@ -63,6 +64,17 @@ import { FIXED_CARD_CAP, SECONDARY, SECONDARY_CAP, SECONDARY_ROUND_CAP, secondar
 /** Who plays the other side: the computer in single-player, a person online. */
 const rivalName = () => (useStore.getState().shared ? tr('opponent|label') : tr('AI|alt'))
 
+/** One foldable section of a side panel: a title, its key number, and the body. Every panel block uses it, so colour is
+ * left for meaning (green = can be done, amber = attention, red = danger). */
+function Sect({ title, meta, open = false, label, children }: { title: ReactNode; meta?: ReactNode; open?: boolean; label?: string; children: ReactNode }) {
+  return (
+    <details className="sect" open={open} aria-label={label}>
+      <summary><span className="sect-title">{title}</span>{meta !== undefined && <span className="sect-meta">{meta}</span>}</summary>
+      <div className="sect-body">{children}</div>
+    </details>
+  )
+}
+
 // ---------------------------------------------------------------- left: roster
 
 export function RosterPanel() {
@@ -73,12 +85,23 @@ export function RosterPanel() {
   const rival = useStore((s) => (s.shared ? tr('opponent|label') : tr('AI|alt')))
   const open = useStore((s) => s.layout.roster)
   const toggle = useStore((s) => s.toggleLayout)
-  const sel = game.units.find((u) => u.id === selected)
+  const card = useRef<HTMLDivElement>(null)
+  // a unit picked on the field: bring its row and card into view. Only the panel scrolls: `scrollIntoView` would also
+  // move the page away from the field on a phone, where the panel is not a scroller of its own
+  useEffect(() => {
+    const panel = card.current?.closest('aside')
+    if (!card.current || !panel) return
+    const c = card.current.getBoundingClientRect()
+    const a = panel.getBoundingClientRect()
+    if (c.top < a.top || c.bottom > a.bottom) panel.scrollTop += c.top - a.top - 12
+  }, [selected, open])
+  // the player's own army first
+  const sides = sidesOf(game).toSorted((a, b) => Number(b === human) - Number(a === human))
   if (!open) return (
     // collapsed rail: one avatar per unit, keeps selection one click away
     <nav className="flex flex-col items-center gap-2" aria-label={tr('Units (collapsed)')}>
       <button className="board-btn text-sm" onClick={() => toggle('roster')} title={tr('Show units and stats')} aria-label={tr('Show units')}>»</button>
-      {game.units.map((u) => (
+      {sides.flatMap((p) => game.units.filter((u) => u.owner === p)).map((u) => (
         <button
           key={u.id}
           onClick={() => select(u.id)}
@@ -94,35 +117,43 @@ export function RosterPanel() {
     </nav>
   )
   return (
-    <div className="flex flex-col gap-3">
-      <button className="self-end text-xs text-stone-400 hover:text-stone-100" onClick={() => toggle('roster')} title={tr('Collapse the units panel')}>{tr('« collapse')}</button>
-      {sidesOf(game).map((p) => (
+    <div className="flex flex-col gap-4">
+      {sides.map((p, i) => (
         <section key={p}>
-          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide" style={{ color: FACTION_STYLE[p].secondary }}>
-            {FACTION_NAME[p]} {p === human ? tr('(you)') : `(${rival})`} {tr('· CP {cp} · VP {vp}', { cp: game.players[p].cp, vp: game.players[p].vp })}
-          </h3>
-          {game.units.filter((u) => u.owner === p).map((u) => (
-            <button
-              key={u.id}
-              onClick={() => select(u.id)}
-              className={`mb-1 w-full rounded border px-2 py-1 text-left text-sm ${u.id === selected ? 'border-yellow-400 bg-stone-700' : 'border-stone-600 bg-stone-800 hover:bg-stone-700'} ${isDestroyed(u) ? 'opacity-40' : ''}`}
-            >
-              <div className="flex items-center gap-2">
-                <Avatar profileId={u.models[0].profileId} size={34} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium">{u.name}</span>
-                    <span className="text-xs text-stone-400">{tr('{length}/{startingModels} mod.', { length: alive(u).length, startingModels: u.startingModels })}</span>
-                  </div>
-                  {canActNow(game, u) && u.owner === human && <div className="text-[11px] text-emerald-400">{tr('● can act')}</div>}
-                  <UnitStatus u={u} />
-                </div>
+          <div className="mb-1 flex items-baseline gap-2 border-b border-stone-600 pb-1">
+            <h3 className="sect-title min-w-0 flex-1" style={{ color: FACTION_STYLE[p].secondary }}>
+              {FACTION_NAME[p]} <span className="text-xs text-stone-500 normal-case">{p === human ? tr('(you)') : `(${rival})`}</span>
+            </h3>
+            <span className="sect-meta">CP {game.players[p].cp}</span>
+            {i === 0 && <button className="cursor-pointer px-1 text-stone-400 hover:text-stone-100" onClick={() => toggle('roster')} title={tr('Collapse the units panel')} aria-label={tr('Collapse the units panel')}>«</button>}
+          </div>
+          {game.units.filter((u) => u.owner === p).map((u) => {
+            const on = u.id === selected
+            const left = alive(u).length
+            const ready = u.owner === human && canActNow(game, u)
+            return (
+              <div key={u.id} ref={on ? card : undefined}>
+                <button
+                  onClick={() => select(u.id)}
+                  aria-pressed={on}
+                  className={`flex w-full cursor-pointer items-center gap-2 border-l-2 py-1.5 pr-1 pl-2 text-left ${on ? 'border-yellow-400 bg-stone-700' : 'border-transparent hover:bg-stone-800'} ${isDestroyed(u) ? 'opacity-40' : ''}`}
+                >
+                  <span className="relative shrink-0">
+                    <Avatar profileId={u.models[0].profileId} size={30} />
+                    {ready && <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-stone-900 bg-emerald-400" role="img" aria-label={tr('can act')} title={tr('can act')} />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13px] leading-tight">{u.name}</span>
+                    <UnitStatus u={u} />
+                  </span>
+                  <span className={`shrink-0 text-xs tabular-nums ${left < u.startingModels ? 'text-amber-300' : 'text-stone-400'}`} title={tr('{length}/{startingModels} mod.', { length: left, startingModels: u.startingModels })}>{left}/{u.startingModels}</span>
+                </button>
+                {on && <UnitDetails u={u} />}
               </div>
-            </button>
-          ))}
+            )
+          })}
         </section>
       ))}
-      {sel && <UnitDetails u={sel} />}
     </div>
   )
 }
@@ -177,7 +208,7 @@ function UnitStatus({ u }: { u: UnitState }) {
   if (u.charged) tags.push(tr('charged'))
   if (u.fought) tags.push(tr('fought'))
   if (!tags.length) return null
-  return <div className="text-[11px] text-amber-300">{tags.join(' · ')}</div>
+  return <span className="block text-[11px] text-stone-400">{tags.join(' · ')}</span>
 }
 
 /** The unit's pictures from the player's folder (assets/unitArt.ts): each different picture once, captioned with the model
@@ -218,69 +249,78 @@ function UnitDetails({ u }: { u: UnitState }) {
   const profiles = [...new Set(u.models.map((m) => m.profileId))].map((id) => PROFILES[id])
   const weapons = [...new Map(u.models.flatMap((m) => weaponsOf(m)).map((w) => [w.id, w])).values()]
   return (
-    <section className="rounded border border-stone-600 bg-stone-900 p-2 text-xs" aria-label={tr('Unit card')}>
-      <div className="flex items-center gap-2">
-        <Avatar profileId={u.models[0].profileId} size={44} />
-        <h3 className="text-sm font-semibold">{[ds, ...chars].map((d) => d.name).join(' + ')}</h3>
-      </div>
+    <section className="mb-2 border-l-2 border-yellow-400 bg-stone-800 p-2.5 text-xs" aria-label={tr('Unit card')}>
       <UnitPictures u={u} />
-      <p className="text-stone-400">{FACTION_NAME[u.owner]} · {unitKeywords(u).join(', ')}</p>
-      {ds.description && <p className="mt-1 text-stone-200">{ds.description}</p>}
-      {(u.attached ?? []).map((p) => (
-        <p key={p.datasheetId} className="mt-1 text-amber-100" aria-label={tr('Attached character')}>
-          {p.kind === 'support' ? tr('{name} (Support) is in the unit.', { name: DATASHEETS[p.datasheetId].name }) : tr('{name} (Leader) leads the unit.', { name: DATASHEETS[p.datasheetId].name })}
-          {DATASHEETS[p.datasheetId].description ? ` ${DATASHEETS[p.datasheetId].description}` : ''}
-        </p>
-      ))}
-      {joiners.length > 0 && <p className="mt-1 text-stone-400">{tr('A character can join it in the army list: {list}', { list: joiners.map((d) => d.name).join(', ') })}</p>}
-      <UnitRoleTips u={u} />
-      <p className="mt-1 text-amber-200" aria-label={tr('Unit cost')}>
-        {tr('Cost: {fmtPoints}', { fmtPoints: fmtPoints(cost) })}
-        <span className="text-stone-400"> {tr('· {startingModels} models, ≈ {pointsPerModel} pts per model', { startingModels: u.startingModels, pointsPerModel: Math.round(cost.points / Math.max(1, u.startingModels)) })}</span>
-      </p>
-      <table className="mt-1 w-full text-center">
-        <thead className="text-stone-400"><tr><th className="text-left">{tr('Model')}</th>{['M', 'T', 'Sv', 'W', 'Ld', 'OC'].map((k) => <StatTh key={k} k={k} />)}</tr></thead>
-        <tbody>
-          {profiles.map((p) => (
-            <tr key={p.id}><td className="text-left">{p.name}</td><td>{p.m}″</td><td>{p.t}</td><td>{p.sv}+</td><td>{p.w}</td><td>{p.ld}+</td><td>{p.oc}</td></tr>
-          ))}
-        </tbody>
-      </table>
-      <div className="mt-1">
-        {alive(u).map((m) => (
-          <span key={m.id} className="mr-1 inline-block rounded px-1" style={{ background: TOKENS[m.profileId].fill }}>
-            {TOKENS[m.profileId].label} {m.wounds}/{profileOf(m).w}
-          </span>
+      <table className="stat-table w-full text-center">
+        <thead><tr>{['M', 'T', 'Sv', 'W', 'Ld', 'OC'].map((k) => <StatTh key={k} k={k} />)}</tr></thead>
+        {profiles.map((p) => (
+          <tbody key={p.id}>
+            {profiles.length > 1 && <tr><th colSpan={6} scope="rowgroup" className="pt-1.5 text-left font-normal text-stone-300">{p.name}</th></tr>}
+            <tr className="stat-row"><td>{p.m}″</td><td>{p.t}</td><td>{p.sv}+</td><td>{p.w}</td><td>{p.ld}+</td><td>{p.oc}</td></tr>
+          </tbody>
         ))}
-      </div>
-      <table className="mt-2 w-full text-center">
-        <thead className="text-stone-400"><tr><th className="text-left">{tr('Weapons')}</th>{[tr('Range'), 'A', 'BS/WS', 'S', 'AP', 'D'].map((k) => <StatTh key={k} k={k} />)}</tr></thead>
-        <tbody>
-          {weapons.flatMap((w) => w.profiles.map((p, i) => (
-            <tr key={w.id + i} title={keywordText(p.keywords)}>
-              <td className="text-left">
-                {w.name}{p.name ? ` — ${p.name}` : ''}
-                {keywordText(p.keywords) && <span className="block text-[10px] text-sky-300">{keywordText(p.keywords)}</span>}
-                <WeaponHints p={p} />
-              </td>
-              <td>{p.range === 'melee' ? tr('melee') : `${p.range}″`}</td><td>{fmtRandom(p.attacks, p.randomA)}</td><td>{p.skill ? `${p.skill}+` : tr('auto')}</td><td>{p.s}</td><td>{p.ap}</td><td>{fmtRandom(p.d, p.randomD)}</td>
-            </tr>
-          )))}
-        </tbody>
       </table>
-      <StatGlossary />
-      <ul className="mt-2 list-disc pl-4 text-stone-300">
-        {abilities.map((a) => <li key={a}>{ABILITY_TEXT[a]}</li>)}
-      </ul>
+      <div className="mt-2 flex flex-wrap gap-1">
+        {/* models in the same state are one chip: "Nk 1/1 ×20" */}
+        {[...new Map(alive(u).map((m) => [`${m.profileId}|${m.wounds}`, m])).values()].map((m) => {
+          const n = alive(u).filter((x) => x.profileId === m.profileId && x.wounds === m.wounds).length
+          return (
+            <span key={m.id} className="rounded-sm px-1 text-[11px] tabular-nums" style={{ background: TOKENS[m.profileId].fill }}>
+              {TOKENS[m.profileId].label} {m.wounds}/{profileOf(m).w}{n > 1 ? ` ×${n}` : ''}
+            </span>
+          )
+        })}
+      </div>
       <ZoneLines u={u} />
-      <details className="mt-2">
-        <summary className="cursor-pointer text-stone-300">{tr('📷 Model photos')}</summary>
-        <p className="my-1 text-[11px] text-stone-400">{tr('Photograph your miniatures from the set from above or the front — the photos replace the drawn tokens. Stored only in this browser.')}</p>
-        {profiles.map((p) => <PhotoUpload key={p.id} profileId={p.id} name={p.name} />)}
-      </details>
-      {u.datasheetId === 'boyz' && u.startingModels < 10 && (
-        <p className="mt-1 text-[11px] text-amber-400">{tr('Introductory Set training configuration: in the official Boyz datasheet the minimum is 10 models and 1 special weapon per 10 models.')}</p>
+      <Sect title={tr('Weapons')} meta={weapons.length} open>
+        {/* the name on its own line: seven columns do not fit the panel */}
+        <table className="w-full text-center tabular-nums">
+          <thead className="text-stone-400"><tr>{[tr('Range'), 'A', 'BS/WS', 'S', 'AP', 'D'].map((k) => <StatTh key={k} k={k} />)}</tr></thead>
+          {weapons.flatMap((w) => w.profiles.map((p, i) => (
+            <tbody key={w.id + i} title={keywordText(p.keywords)}>
+              <tr>
+                <th colSpan={6} scope="rowgroup" className="border-t border-stone-600 pt-1.5 text-left font-medium text-stone-100">
+                  {w.name}{p.name ? ` — ${p.name}` : ''}
+                  {keywordText(p.keywords) && <span className="block text-[11px] font-normal text-stone-400">{keywordText(p.keywords)}</span>}
+                </th>
+              </tr>
+              <tr><td>{p.range === 'melee' ? tr('melee') : `${p.range}″`}</td><td>{fmtRandom(p.attacks, p.randomA)}</td><td>{p.skill ? `${p.skill}+` : tr('auto')}</td><td>{p.s}</td><td>{p.ap}</td><td>{fmtRandom(p.d, p.randomD)}</td></tr>
+              <tr><td colSpan={6} className="pb-1.5 text-left"><WeaponHints p={p} /></td></tr>
+            </tbody>
+          )))}
+        </table>
+      </Sect>
+      {abilities.length > 0 && (
+        <Sect title={tr('Abilities')} meta={abilities.length}>
+          <ul className="flex flex-col gap-1.5 text-stone-300">
+            {abilities.map((a) => <li key={a}>{ABILITY_TEXT[a]}</li>)}
+          </ul>
+        </Sect>
       )}
+      <UnitRoleTips u={u} />
+      <Sect title={[ds, ...chars].map((d) => d.name).join(' + ')} meta={fmtPoints(cost)}>
+        <p className="text-stone-400">{FACTION_NAME[u.owner]} · {unitKeywords(u).join(', ')}</p>
+        {ds.description && <p className="mt-1 text-stone-200">{ds.description}</p>}
+        {(u.attached ?? []).map((p) => (
+          <p key={p.datasheetId} className="mt-1 text-stone-200" aria-label={tr('Attached character')}>
+            {p.kind === 'support' ? tr('{name} (Support) is in the unit.', { name: DATASHEETS[p.datasheetId].name }) : tr('{name} (Leader) leads the unit.', { name: DATASHEETS[p.datasheetId].name })}
+            {DATASHEETS[p.datasheetId].description ? ` ${DATASHEETS[p.datasheetId].description}` : ''}
+          </p>
+        ))}
+        {joiners.length > 0 && <p className="mt-1 text-stone-400">{tr('A character can join it in the army list: {list}', { list: joiners.map((d) => d.name).join(', ') })}</p>}
+        <p className="mt-1" aria-label={tr('Unit cost')}>
+          {tr('Cost: {fmtPoints}', { fmtPoints: fmtPoints(cost) })}
+          <span className="text-stone-400"> {tr('· {startingModels} models, ≈ {pointsPerModel} pts per model', { startingModels: u.startingModels, pointsPerModel: Math.round(cost.points / Math.max(1, u.startingModels)) })}</span>
+        </p>
+        {u.datasheetId === 'boyz' && u.startingModels < 10 && (
+          <p className="mt-1 text-[11px] text-amber-300">{tr('Introductory Set training configuration: in the official Boyz datasheet the minimum is 10 models and 1 special weapon per 10 models.')}</p>
+        )}
+      </Sect>
+      <StatGlossary />
+      <Sect title={plain(tr('📷 Model photos'))}>
+        <p className="mb-1 text-[11px] text-stone-400">{tr('Photograph your miniatures from the set from above or the front — the photos replace the drawn tokens. Stored only in this browser.')}</p>
+        {profiles.map((p) => <PhotoUpload key={p.id} profileId={p.id} name={p.name} />)}
+      </Sect>
     </section>
   )
 }
@@ -334,9 +374,9 @@ function ZoneLines({ u }: { u: UnitState }) {
 /** What the weapon is good at, read off its profile ("Best against infantry hordes", "Almost useless against vehicles"). */
 function WeaponHints({ p }: { p: WeaponProfile }) {
   return (
-    <span className="block text-[10px] leading-tight" aria-label={tr('What this weapon is for')}>
+    <span className="block text-[11px] leading-snug" aria-label={tr('What this weapon is for')}>
       {weaponAdvice(p).lines.map((l) => (
-        <span key={l} className={`block ${l.startsWith('⚠') ? 'text-amber-300' : 'text-emerald-300'}`}>{l}</span>
+        <span key={l} className={`not-last:after:text-stone-500 not-last:after:content-['_·_'] ${l.startsWith('⚠') ? 'text-amber-300' : 'text-stone-300'}`}>{plain(l)}</span>
       ))}
     </span>
   )
@@ -355,10 +395,8 @@ function StatTh({ k }: { k: string }) {
 }
 
 function StatGlossary() {
-  const beginner = useStore((s) => s.settings.explain === 'beginner')
   return (
-    <details className="mt-2" open={beginner}>
-      <summary className="cursor-pointer text-sky-300">{tr('What do these letters mean?')}</summary>
+    <Sect title={tr('What do these letters mean?')}>
       <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px] text-stone-300">
         {STAT_HELP.map((h) => (
           <div key={h.key} className="contents">
@@ -368,7 +406,7 @@ function StatGlossary() {
         ))}
       </dl>
       <p className="mt-1 text-[11px] text-stone-400">{tr('Example: “Sv 3+” — when wounded, the defender rolls a die and shrugs the wound off on a 3, 4, 5 or 6.')}</p>
-    </details>
+    </Sect>
   )
 }
 
@@ -411,8 +449,8 @@ export function ActionPanel() {
   return (
     <div className="flex flex-col gap-3 text-sm">
       {game.winner ? (
-        <div className="rounded border border-yellow-500 bg-yellow-900/40 p-3 text-center">
-          <div className="text-lg font-bold">{game.winner === 'draw' ? tr('Draw') : tr('Victory: {item}', { item: FACTION_NAME[game.winner] })}</div>
+        <div className="border-y border-yellow-500 py-3 text-center">
+          <div className="font-display text-2xl uppercase">{game.winner === 'draw' ? tr('Draw') : tr('Victory: {item}', { item: FACTION_NAME[game.winner] })}</div>
           <div>{tr('VP score — {scoreText}', { scoreText: scoreText(game, 'full') })}</div>
           <button className="btn mt-2" onClick={() => (st.shared ? leaveRoom() : st.startDeployment())}>{st.shared ? tr('Leave the room') : tr('New battle')}</button>
         </div>
@@ -420,17 +458,6 @@ export function ActionPanel() {
         <PhaseTrack game={game} myTurn={myTurn} />
       )}
       {!game.winner && <PlayOutNotice game={game} human={human} />}
-      {(game.mission || game.secondary || (game.reserves?.length ?? 0) > 0) && !game.winner && <TurnPlan game={game} me={human} />}
-      {game.mission && <MissionCard game={game} />}
-      {game.secondary && <SecondaryPanel game={game} me={human} />}
-      {(game.reserves?.length ?? 0) > 0 && <ReservePanel game={game} me={human} />}
-      {(game.embarked?.length ?? 0) > 0 && <TransportPanel game={game} me={human} />}
-      {!game.winner && explain !== 'minimal' && (
-        <details className="text-xs text-stone-300">
-          <summary className="cursor-pointer text-sky-300">{tr('Phase rules')}</summary>
-          <p className="mt-1">{explain === 'beginner' ? PHASE_HELP[game.phase].long : PHASE_HELP[game.phase].short}</p>
-        </details>
-      )}
       {st.settings.tutorial && <Tutorial />}
       {!game.winner && myTurn && game.phase === 'command' && human === 'orks' && (
         <ActionButton cmd={{ type: 'callWaaagh' }} label={tr('WAAAGH! (Battle Cry, once per battle)')} />
@@ -440,8 +467,20 @@ export function ActionPanel() {
       )}
       {!game.winner && myTurn && game.phase === 'command' && game.players[human].imperative !== undefined && <ImperativePicker />}
       {!game.winner && myTurn && game.phase === 'command' && human === 'marines' && <DoctrinePicker />}
-      {!game.winner && <StratagemsPanel />}
-      {sel ? <UnitActions u={sel} /> : <p className="text-stone-400">{tr('Pick a unit on the field or in the list.')}</p>}
+      {sel ? <UnitActions u={sel} /> : <p className="text-xs text-stone-400">{tr('Pick a unit on the field or in the list.')}</p>}
+      <div>
+        {!game.winner && <StratagemsPanel />}
+        {(game.reserves?.length ?? 0) > 0 && <ReservePanel game={game} me={human} />}
+        {(game.embarked?.length ?? 0) > 0 && <TransportPanel game={game} me={human} />}
+        {(game.mission || game.secondary || (game.reserves?.length ?? 0) > 0) && !game.winner && <TurnPlan game={game} me={human} />}
+        {game.mission && <MissionCard game={game} me={human} />}
+        {game.secondary && <SecondaryPanel game={game} me={human} />}
+        {!game.winner && explain !== 'minimal' && (
+          <Sect title={tr('Phase rules')}>
+            <p className="text-stone-300">{explain === 'beginner' ? PHASE_HELP[game.phase].long : PHASE_HELP[game.phase].short}</p>
+          </Sect>
+        )}
+      </div>
       <LastAttack />
       <AiNotes />
     </div>
@@ -460,42 +499,42 @@ function StratagemsPanel() {
   const now = myTurn ? usableStratagems(game, human, st.selectedUnitId ?? undefined) : []
   const later = LATER_STRATAGEMS.filter((x) => x.faction === human)
   return (
-    <section className="rounded border border-violet-700/70 bg-violet-950/30 p-2 text-xs" aria-label={tr('Stratagems')}>
-      <div className="flex items-center justify-between">
-        <b className="text-violet-200">{tr('📜 Stratagems')}</b>
-        <span className="rounded bg-violet-800 px-1.5 text-violet-50" title={tr('Command points (CP): +1 for each player in every Command phase')}>CP: {cp}</span>
-      </div>
+    <Sect title={plain(tr('📜 Stratagems'))} label={tr('Stratagems')} open={now.length > 0 || !!cpReminder(game, human)} meta={<span title={tr('Command points (CP): +1 for each player in every Command phase')}>{cp} CP</span>}>
       {cpReminder(game, human) && (
-        <p className="mt-1 rounded border border-amber-600 bg-amber-950/50 p-1 text-[11px] text-amber-100">{tr('💡 You have {cp} CP saved up — unspent points do nothing. See what you can use below.', { cp })}</p>
+        <p className="mb-2 text-amber-300">{plain(tr('💡 You have {cp} CP saved up — unspent points do nothing. See what you can use below.', { cp }))}</p>
       )}
       {now.length > 0 ? (
-        <div className="mt-1 flex flex-col gap-1.5">
+        <ul className="flex flex-col divide-y divide-stone-700">
           {now.map(([id, list]) => (
-            <div key={id} className="rounded border border-violet-800/60 p-1">
-              <div title={STRATAGEMS[id].text}>
-                <b className="text-violet-100">{STRATAGEMS[id].name}</b> ({freeLabel(STRATAGEMS[id]) ?? `${STRATAGEMS[id].cost} CP`})
-                {beginner && <span className="block text-[11px] text-emerald-300">{STRATAGEMS[id].when}</span>}
+            <li key={id} className="py-2 first:pt-0">
+              <div className="flex items-baseline justify-between gap-2" title={STRATAGEMS[id].text}>
+                <b className="text-[13px] font-semibold">{STRATAGEMS[id].name}</b>
+                <span className="cost">{freeLabel(STRATAGEMS[id]) ?? `${STRATAGEMS[id].cost} CP`}</span>
               </div>
-              <div className="mt-1 flex flex-col gap-1">
-                {list.map((x) => (
-                  <ActionButton key={x.unit.id + (x.cmd.targetId ?? '')} cmd={x.cmd} label={tr('Use: {stratagemTarget}', { stratagemTarget: stratagemTarget(game, x.unit, x.cmd) })} />
-                ))}
+              {beginner && <p className="mt-0.5 text-stone-400">{STRATAGEMS[id].when}</p>}
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {list.map((x) => {
+                  const target = stratagemTarget(game, x.unit, x.cmd)
+                  return <ActionButton key={x.unit.id + (x.cmd.targetId ?? '')} chip cmd={x.cmd} label={target} name={tr('Use: {stratagemTarget}', { stratagemTarget: target })} />
+                })}
               </div>
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
       ) : (
-        myTurn && <p className="mt-1 text-stone-400">{cp === 0 ? tr('No Command Points — they are added in every Command phase.') : tr('Nothing to use right now.')}</p>
+        myTurn && <p className="text-stone-400">{cp === 0 ? tr('No Command Points — they are added in every Command phase.') : tr('Nothing to use right now.')}</p>
       )}
-      <details className="mt-1" open={beginner && now.length > 0}>
-        <summary className="cursor-pointer text-sky-300">{tr('What they do')}</summary>
-        <ul className="mt-1 flex flex-col gap-1 text-[11px] text-stone-300">
+      <details className="mt-1">
+        <summary className="cursor-pointer text-stone-400 hover:text-stone-100">{tr('What they do')}</summary>
+        <ul className="mt-1 flex flex-col divide-y divide-stone-700 text-stone-300">
           {STRATAGEM_IDS.filter((id) => !STRATAGEMS[id].faction || STRATAGEMS[id].faction === human).map((id) => {
             const x = STRATAGEMS[id]
             return (
-              <li key={id}>
-                <b className="text-stone-100">{x.name}</b> ({showOfficialName ? `${x.nameEn}, ` : ''}{freeLabel(x) ?? `${x.cost} CP`}, {x.phases.map((p) => PHASE_SHORT[p]).join(' / ')}): {x.text}
-                <span className="block text-emerald-300">{tr('When it pays off: {when}', { when: x.when })}</span>
+              <li key={id} className="py-2">
+                <div className="flex items-baseline justify-between gap-2"><b className="text-stone-100">{x.name}</b><span className="cost">{freeLabel(x) ?? `${x.cost} CP`}</span></div>
+                <p className="text-[11px] text-stone-500">{showOfficialName ? `${x.nameEn} · ` : ''}{x.phases.map((p) => PHASE_SHORT[p]).join(' / ')}</p>
+                <p className="mt-0.5">{x.text}</p>
+                <p className="mt-0.5 text-stone-400">{tr('When it pays off: {when}', { when: x.when })}</p>
               </li>
             )
           })}
@@ -505,7 +544,7 @@ function StratagemsPanel() {
         )}
         <p className="mt-1 text-[10px] text-stone-500">{tr('Each Stratagem — once per phase, one per unit per phase; they cannot be used on a Battle-shocked unit. Buttons are shown for all your units a Stratagem can be used on right now. Stratagems on the opponent’s turn (fire overwatch, smokescreen, heroic intervention) are offered by the game itself — in a pause, and only when they pay off.')}</p>
       </details>
-    </section>
+    </Sect>
   )
 }
 
@@ -517,7 +556,7 @@ function PlayOutNotice({ game, human }: { game: GameState; human: PlayerId }) {
   const gone = sidesOf(game).filter((p) => wipedOut(game, p))
   if (!gone.length) return null
   return (
-    <section className="rounded border border-amber-500 bg-amber-950/40 p-2 text-xs" role="status" aria-label={tr('Army destroyed')}>
+    <section className="border-l-2 border-amber-300 pl-2.5 text-xs" role="status" aria-label={tr('Army destroyed')}>
       <p className="font-semibold">{gone.length > 1 ? tr('Both armies are destroyed.') : gone[0] === human ? tr('Your army is destroyed.') : tr('The enemy army is destroyed.')}</p>
       <p className="text-stone-300">{tr('The battle goes on to the end of round {maxRounds}: the army that is left plays its turns and scores, and the winner is decided on VP.', { maxRounds: game.maxRounds })}</p>
       {!shared && (
@@ -532,27 +571,29 @@ function PhaseTrack({ game, myTurn }: { game: GameState; myTurn: boolean }) {
   const human = useStore((s) => s.settings.human)
   const explain = useStore((s) => s.settings.explain)
   const cur = PHASES.indexOf(game.phase)
+  const skip = useStore(skipsIdle)
+  const next = nextPhase(game, skip)
   const status = phaseStatus(game, human)
   const ready = myTurn ? status.ready : []
   const verb: Partial<Record<string, string>> = { movement: tr('move'), shooting: tr('shoot'), charge: tr('charge'), fight: tr('fight') }
   return (
-    <section className={`rounded border p-2 ${myTurn ? 'border-emerald-600 bg-emerald-950/40' : 'border-stone-600 bg-stone-800/60'}`} aria-label={tr('Current phase')}>
-      <div className="mb-1 text-xs text-stone-400">{tr('Round {round}/{maxRounds} · turn:', { round: game.round, maxRounds: game.maxRounds })} <b style={{ color: FACTION_STYLE[game.activePlayer].secondary }}>{FACTION_NAME[game.activePlayer]}</b>{game.activePlayer === human ? tr(' (you)') : ` (${rivalName()})`}</div>
-      <ol className="flex flex-wrap gap-1" aria-label={tr('Turn phases')}>
+    <section aria-label={tr('Current phase')}>
+      {/* the condensed face keeps the five names on one line in every language */}
+      <ol className="grid grid-cols-[repeat(5,auto)] gap-0.5" aria-label={tr('Turn phases')}>
         {PHASES.map((p, i) => (
-          <li key={p} aria-current={i === cur ? 'step' : undefined} className={`rounded px-1.5 py-0.5 text-[11px] ${i === cur ? 'bg-yellow-500 font-semibold text-black' : i < cur ? 'bg-stone-700 text-stone-400' : 'bg-stone-800 text-stone-300'}`}>
-            {i < cur ? '✓ ' : i === cur ? '▶ ' : ''}{PHASE_SHORT[p]}
+          <li key={p} aria-current={i === cur ? 'step' : undefined} className={`font-display border-t-4 pt-1 text-xs whitespace-nowrap ${i === cur ? 'border-yellow-400 text-yellow-400' : i < cur ? 'border-yellow-600/50 text-stone-400' : 'border-stone-600 text-stone-400'}`}>
+            {PHASE_SHORT[p]}
           </li>
         ))}
       </ol>
-      <div className="mt-2 font-semibold">{game.pendingReroll ? (myTurn ? tr('Command Re-roll — your decision') : tr('{rivalName} is deciding whether to re-roll the die…', { rivalName: rivalName() })) : game.reaction?.window === 'beforeShockTests' ? (myTurn ? tr('Your turn — before the shock test') : tr('{rivalName} is deciding about “Insane Bravery”…', { rivalName: rivalName() })) : game.reaction?.window === 'onTargeted' ? (myTurn ? tr('Your unit is under attack — your reaction') : tr('{rivalName} is deciding whether to answer with a Stratagem…', { rivalName: rivalName() })) : game.reaction?.window === 'afterAttacks' ? (myTurn ? tr('Losses — reanimation?') : tr('{rivalName} is deciding about reanimation…', { rivalName: rivalName() })) : game.reaction ? (myTurn ? tr('Opponent’s turn — your reaction') : tr('{rivalName} is deciding whether to answer with a reaction…', { rivalName: rivalName() })) : myTurn ? tr('Your turn') : tr('{rivalName} ({item}) is playing…', { rivalName: rivalName(), item: FACTION_NAME[actor(game)] })} — {PHASE_NAME[game.phase].split(' (')[0]}</div>
+      <div className="font-display mt-3 text-xl leading-tight">{game.pendingReroll ? (myTurn ? tr('Command Re-roll — your decision') : tr('{rivalName} is deciding whether to re-roll the die…', { rivalName: rivalName() })) : game.reaction?.window === 'beforeShockTests' ? (myTurn ? tr('Your turn — before the shock test') : tr('{rivalName} is deciding about “Insane Bravery”…', { rivalName: rivalName() })) : game.reaction?.window === 'onTargeted' ? (myTurn ? tr('Your unit is under attack — your reaction') : tr('{rivalName} is deciding whether to answer with a Stratagem…', { rivalName: rivalName() })) : game.reaction?.window === 'afterAttacks' ? (myTurn ? tr('Losses — reanimation?') : tr('{rivalName} is deciding about reanimation…', { rivalName: rivalName() })) : game.reaction ? (myTurn ? tr('Opponent’s turn — your reaction') : tr('{rivalName} is deciding whether to answer with a reaction…', { rivalName: rivalName() })) : myTurn ? tr('Your turn') : tr('{rivalName} ({item}) is playing…', { rivalName: rivalName(), item: FACTION_NAME[actor(game)] })} — {PHASE_NAME[game.phase].split(' (')[0]}</div>
       {!myTurn && thinking && (
         <p className="mt-1 flex items-center gap-1.5 text-xs text-sky-300" role="status" aria-label={tr('AI is thinking')}>
           <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-sky-300" aria-hidden />
           {tr('AI is thinking about its move…')}
         </p>
       )}
-      {explain !== 'minimal' && <p className="text-xs text-stone-300">{PHASE_GOAL[game.phase]}</p>}
+      {explain !== 'minimal' && <p className="mt-1 text-xs text-stone-300">{PHASE_GOAL[game.phase]}</p>}
       {myTurn && !game.reaction && !game.pendingReroll && !status.canEnd && status.reason && <p className="mt-1 text-xs text-amber-300">{tr('First: {reason}', { reason: status.reason })}</p>}
       {myTurn && status.canEnd && verb[game.phase] && (
         <p className="mt-1 text-xs">
@@ -561,7 +602,7 @@ function PhaseTrack({ game, myTurn }: { game: GameState; myTurn: boolean }) {
             : <span className="text-stone-300">{tr('No one else can {item} — you can end the phase.', { item: verb[game.phase] })}</span>}
         </p>
       )}
-      {myTurn && explain !== 'minimal' && <p className="mt-1 text-[11px] text-stone-400">{tr('After “{nextPhaseLabel} ▶”: {item}', { nextPhaseLabel: nextPhaseLabel(game), item: PHASE_NEXT[game.phase] })}</p>}
+      {myTurn && explain !== 'minimal' && <p className="mt-1 text-[11px] text-stone-400">{tr('After “{nextPhaseLabel} ▶”: {item}', { nextPhaseLabel: nextPhaseLabel(game, skip), item: PHASE_NEXT[next ? PHASES[PHASES.indexOf(next) - 1] : 'fight'] })}</p>}
     </section>
   )
 }
@@ -584,8 +625,8 @@ function TerrainEditor() {
     st.selectTerrain(piece.id)
   }
   return (
-    <details className="rounded border border-stone-600 p-2" open={!!sel}>
-      <summary className="cursor-pointer text-xs font-semibold uppercase text-stone-400">{tr('0. Battlefield (optional)')}</summary>
+    <details className="sect" open={!!sel}>
+      <summary className="sect-title">{tr('0. Battlefield (optional)')}</summary>
       <p className="mt-1 text-[11px] text-stone-400">{tr('Drag a terrain piece onto the field to move it; click to resize. The layout is remembered for this scenario.')}</p>
       <div className="mt-1 flex flex-wrap gap-1">
         {(Object.keys(TERRAIN_PRESETS) as TerrainPreset[]).map((p) => (
@@ -624,9 +665,9 @@ function DeploymentPanel() {
   const beginner = st.settings.explain !== 'minimal'
   return (
     <section className="flex flex-col gap-2" aria-label={tr('Army placement')}>
-      <div className="rounded border border-emerald-600 bg-emerald-950/40 p-2">
+      <div className="">
         <div className="text-xs text-stone-400">{tr('Battle preparation')}</div>
-        <div className="font-semibold">{tr('Army placement (Deployment)')}</div>
+        <div className="font-display text-xl">{tr('Army placement (Deployment)')}</div>
         {beginner && <p className="text-xs text-stone-300">{tr('Before the first round each player places their models in their deployment zone. Where you start decides who reaches the objectives first and who comes under fire.')}</p>}
       </div>
 
@@ -635,7 +676,7 @@ function DeploymentPanel() {
       <DeployPresetCards />
 
       <div>
-        <h3 className="mb-1 text-xs font-semibold uppercase text-stone-400">{tr('1. Your army')}</h3>
+        <h3 className="sect-title mb-1">{tr('1. Your army')}</h3>
         {mine.map((u) => {
           const done = placed.includes(u.id)
           return (
@@ -655,7 +696,7 @@ function DeploymentPanel() {
       {!st.shared && game.units.some((u) => u.owner === human && isTransport(u)) && <TransportSetup />}
 
       <div>
-        <h3 className="mb-1 text-xs font-semibold uppercase text-stone-400">{tr('2. Where to place')}</h3>
+        <h3 className="sect-title mb-1">{tr('2. Where to place')}</h3>
         <ul className="list-disc pl-4 text-xs text-stone-300">
           <li>{tr('Each base —')} <b>{tr('entirely')}</b> {tr('in your zone: a {fmt}″ strip at the', { fmt: fmt(depth) })} {zone[0].x === 0 ? tr('left') : tr('right')} {tr('edge (highlighted, yellow dashes).')}</li>
           <li>{tr('The unit’s models stay together: each within 2″ of another model of the unit, all within 9″ (coherency).')}</li>
@@ -666,12 +707,12 @@ function DeploymentPanel() {
       </div>
 
       <div>
-        <h3 className="mb-1 text-xs font-semibold uppercase text-stone-400">{tr('3. Place the models')}</h3>
+        <h3 className="sect-title mb-1">{tr('3. Place the models')}</h3>
         <p className="text-xs text-stone-300">{tr('Pick a unit, drag a model onto the field and press “✓ Place” under the field (or Enter). The “Whole unit / One model at a time” switch under the field decides what dragging moves. “↶” undoes the last placement.')}</p>
       </div>
 
       <div>
-        <h3 className="mb-1 text-xs font-semibold uppercase text-stone-400">{tr('4. Check')}</h3>
+        <h3 className="sect-title mb-1">{tr('4. Check')}</h3>
         <p className="text-xs">{tr('Units placed:')} <b>{mine.filter((u) => placed.includes(u.id)).length}/{mine.length}</b> {tr('· models:')} <b>{placedModels}/{models}</b></p>
         {issues.length > 0 && <ul className="mt-1 text-[11px] text-amber-300">{issues.map((t) => <li key={t}>○ {t}</li>)}</ul>}
         <button className="btn btn-primary mt-2 w-full" disabled={issues.length > 0} onClick={() => st.finishDeployment()} title={issues[0]}>{tr('Start the battle ▶')}</button>
@@ -688,12 +729,12 @@ function DoctrinePicker() {
   const p = game.players.marines
   const used = p.doctrinesUsed ?? []
   if (p.doctrine)
-    return <p className="rounded border border-sky-700 bg-sky-950/40 p-2 text-xs text-sky-200">{tr('Combat Doctrine:')} <b>{DOCTRINE_NAME[p.doctrine]}</b> — {DOCTRINE_TEXT[p.doctrine]}{tr(', until your next Command phase.')}</p>
+    return <p className="text-xs text-stone-300">{tr('Combat Doctrine:')} <b>{DOCTRINE_NAME[p.doctrine]}</b> — {DOCTRINE_TEXT[p.doctrine]}{tr(', until your next Command phase.')}</p>
   return (
-    <div className="flex flex-col gap-1 rounded border border-sky-700 bg-sky-950/40 p-2" aria-label={tr('Combat Doctrines')}>
-      <b className="text-xs text-sky-200">{tr('Combat Doctrines: you can pick one — or hold back')}</b>
+    <div className="flex flex-col gap-1" aria-label={tr('Combat Doctrines')}>
+      <b className="text-xs">{tr('Combat Doctrines: you can pick one — or hold back')}</b>
       {DOCTRINES.map((d) => (
-        <ActionButton key={d} cmd={{ type: 'doctrine', doctrine: d }} label={`${DOCTRINE_NAME[d]}: ${DOCTRINE_TEXT[d]}${used.includes(d) ? tr(' (already used — a repeat by Codex Discipline)') : ''}`} />
+        <ActionButton key={d} cmd={{ type: 'doctrine', doctrine: d }} label={DOCTRINE_NAME[d]} hint={`${DOCTRINE_TEXT[d]}${used.includes(d) ? tr(' (already used — a repeat by Codex Discipline)') : ''}`} />
       ))}
       <span className="text-[11px] text-stone-400">{tr('Each once per battle, and one of them once more. Chosen: {list}.', { list: used.length ? used.map((d) => DOCTRINE_NAME[d]).join(', ') : tr('none yet|chosen') })}</span>
     </div>
@@ -706,24 +747,31 @@ function ImperativePicker() {
   const human = useStore((s) => s.settings.human)
   const chosen = game.players[human].imperative
   if (chosen)
-    return <p className="rounded border border-amber-700 bg-amber-950/40 p-2 text-xs text-amber-200">{tr('Imperative:')} <b>{chosen === 'protector' ? tr('Protector') : tr('Conqueror')}</b> {tr('— lasts until your next Command phase.')}</p>
+    return <p className="text-xs text-stone-300">{tr('Imperative:')} <b>{chosen === 'protector' ? tr('Protector') : tr('Conqueror')}</b> {tr('— lasts until your next Command phase.')}</p>
   return (
-    <div className="flex flex-col gap-1 rounded border border-amber-700 bg-amber-950/40 p-2" aria-label={tr('Doctrina Imperatives')}>
-      <b className="text-xs text-amber-200">{tr('Doctrina Imperatives: pick one')}</b>
-      <ActionButton cmd={{ type: 'imperative', imperative: 'protector' }} label={tr('🛡 Protector: Heavy, BS 1 better, −1 to hit against battleline units in melee')} />
-      <ActionButton cmd={{ type: 'imperative', imperative: 'conqueror' }} label={tr('⚔ Conqueror: Assault, WS 1 better, AP +1 for battleline units')} />
+    <div className="flex flex-col gap-1" aria-label={tr('Doctrina Imperatives')}>
+      <b className="text-xs">{tr('Doctrina Imperatives: pick one')}</b>
+      <ActionButton cmd={{ type: 'imperative', imperative: 'protector' }} label={plain(tr('🛡 Protector: Heavy, BS 1 better, −1 to hit against battleline units in melee'))} />
+      <ActionButton cmd={{ type: 'imperative', imperative: 'conqueror' }} label={plain(tr('⚔ Conqueror: Assault, WS 1 better, AP +1 for battleline units'))} />
     </div>
   )
 }
 
-function ActionButton({ cmd, label, reason }: { cmd: Command; label: string; reason?: string }) {
+/** `hint`: a second, quieter line; `chip`: small, several in a row; `name`: the accessible name when the label is short. */
+function ActionButton({ cmd, label, reason, hint, chip, name }: { cmd: Command; label: string; reason?: string; hint?: string; chip?: boolean; name?: string }) {
   const st = useStore()
+  const aids = useAids()
   const v = validate(st.game!, cmd)
-  const why = reason ?? (v.ok ? undefined : v.reason)
+  const tabletop = useStore((s) => !!s.settings.tabletop)
+  const why = aids ? reason ?? (v.ok ? undefined : v.reason) : undefined
   return (
     <div>
-      <button className="btn w-full text-left" disabled={!v.ok} onClick={() => st.dispatch(cmd)}>{label}</button>
-      {why && <p className="mt-0.5 text-[11px] text-rose-300">⛔ {why}</p>}
+      {/* tabletop mode: an illegal action is never greyed out — trying it brings the teacher */}
+      <button className={`btn text-left ${chip ? 'px-2 py-1 text-xs' : 'w-full'}`} aria-label={name} title={name} disabled={!v.ok && !tabletop} onClick={() => st.dispatch(cmd)}>
+        {label}
+        {hint && <span className="block text-xs text-stone-400">{hint}</span>}
+      </button>
+      {why && <p className="mt-0.5 text-[11px] text-rose-300">{why}</p>}
     </div>
   )
 }
@@ -735,7 +783,7 @@ function UnitActions({ u }: { u: UnitState }) {
   if (isDestroyed(u)) return <p className="text-stone-400">{tr('{name}: the unit is destroyed.', { name: u.name })}</p>
   if (u.owner !== human) {
     return (
-      <div className="rounded border border-stone-600 p-2">
+      <div className="text-xs text-stone-300">
         <b>{u.name}</b> {tr('— an enemy unit.')} {st.settings.explain !== 'minimal' && tr('Pick your unit to act. The ruler can measure the distance to this unit.')}
       </div>
     )
@@ -744,12 +792,12 @@ function UnitActions({ u }: { u: UnitState }) {
 
   const actions = unitActions(game, u.id)
   return (
-    <div className="flex flex-col gap-2 rounded border border-stone-600 p-2">
+    <div className="flex flex-col gap-2 border-l-2 border-yellow-400 bg-stone-800 p-2.5">
       <b>{tr('{name}: actions', { name: u.name })}</b>
       {game.phase === 'command' && !actions.some((a) => a.id.startsWith('bless:') || a.id.startsWith('canticle:')) && <p className="text-xs text-stone-300">{tr('In the Command phase the units have nothing to do — press “End phase”.')}</p>}
       {game.phase === 'movement' && <MoveControls u={u} />}
       {game.phase === 'shooting' && <ShootControls u={u} />}
-      {game.phase === 'charge' && !u.chargeDeclared && !game.pendingCharge && <ChargeForecastView u={u} />}
+      {!st.settings.tabletop && game.phase === 'charge' && !u.chargeDeclared && !game.pendingCharge && <ChargeForecastView u={u} />}
       {actions.filter((a) => !a.id.startsWith('shoot:') && !a.id.startsWith('strat:')).map((a) => (
         <ActionButton key={a.id} cmd={a.cmd!} label={a.label} />
       ))}
@@ -760,6 +808,7 @@ function UnitActions({ u }: { u: UnitState }) {
 
 function MoveControls({ u }: { u: UnitState }) {
   const st = useStore()
+  const aids = useAids()
   const game = st.game!
   const mode = moveModeFor(game, u)
   const hasDraft = Object.keys(st.draft).length > 0
@@ -780,7 +829,7 @@ function MoveControls({ u }: { u: UnitState }) {
   const used = hasDraft ? draftDistance(u, st.draft) : 0
   return (
     <div className="flex flex-col gap-1">
-      <p className="text-xs text-stone-300">{tr('Mode:')} <b>{{ normal: tr('Normal move'), advance: tr('Advance (+{advanceRoll}″)', { advanceRoll: u.advanceRoll }), fallBack: tr('Fall Back|mode') }[mode]}</b>{tr(', up to {fmt}″.', { fmt: fmt(allow) })}</p>
+      <p className="text-xs text-stone-300">{tr('Mode:')} <b>{{ normal: tr('Normal move'), advance: tr('Advance (+{advanceRoll}″)', { advanceRoll: u.advanceRoll }), fallBack: tr('Fall Back|mode') }[mode]}</b>{aids ? tr(', up to {fmt}″.', { fmt: fmt(allow) }) : ''}</p>
       {st.settings.explain !== 'minimal' && (
         <ul className="text-[11px]">
           {modes.map((m) => (
@@ -790,27 +839,43 @@ function MoveControls({ u }: { u: UnitState }) {
           ))}
         </ul>
       )}
-      {hasDraft && <p className="text-[11px]">{tr('Covered:')} <b>{fmt(used)}″</b> {tr('of {fmt}″ · {fmt2}″ left', { fmt: fmt(allow), fmt2: fmt(Math.max(0, allow - used)) })}</p>}
-      {hasDraft && v && !v.ok && <p className="text-[11px] text-rose-300">{tr('⛔ {reason} Move the model or press “↺ Undo” (Esc).', { reason: v.reason })}</p>}
-      {hasDraft && v?.ok && <p className="text-[11px] text-emerald-300">{tr('✓ The position is legal — “Confirm” under the field (or Enter).')}</p>}
-      {!hasDraft && <p className="text-[11px] text-stone-400">{tr('Drag a model onto the field: the dashed circle is the limit, the shadow is the starting position. “One model at a time” mode (under the field) lets you move just one or two models — the rest stay in place, but the unit must stay coherent (each model within 2″ of another). You can also leave the unit unmoved.')}</p>}
+      {aids && hasDraft && <p className="text-[11px]">{tr('Covered:')} <b>{fmt(used)}″</b> {tr('of {fmt}″ · {fmt2}″ left', { fmt: fmt(allow), fmt2: fmt(Math.max(0, allow - used)) })}</p>}
+      {aids && hasDraft && v && !v.ok && <p className="text-[11px] text-rose-300">{tr('⛔ {reason} Move the model or press “↺ Undo” (Esc).', { reason: v.reason })}</p>}
+      {aids && hasDraft && v?.ok && <p className="text-[11px] text-emerald-300">{tr('✓ The position is legal — “Confirm” under the field (or Enter).')}</p>}
+      {!aids && <p className="text-[11px] text-stone-400">{tr('As at the table: remember the M of your models and measure with the ruler (R). The move is checked when you confirm it.')}</p>}
+      {aids && !hasDraft && <p className="text-[11px] text-stone-400">{tr('Drag a model onto the field: the dashed circle is the limit, the shadow is the starting position. “One model at a time” mode (under the field) lets you move just one or two models — the rest stay in place, but the unit must stay coherent (each model within 2″ of another). You can also leave the unit unmoved.')}</p>}
     </div>
   )
 }
 
 function ShootControls({ u }: { u: UnitState }) {
   const st = useStore()
+  const aids = useAids()
   const game = st.game!
   const multi = [...new Map(alive(u).flatMap((m) => weaponsOf(m)).filter((w) => w.profiles.length > 1 && w.profiles[0].range !== 'melee').map((w) => [w.id, w])).values()]
   const opts = st.shotOptions
   const enemies = game.units.filter((e) => e.owner !== u.owner && !isDestroyed(e))
-  const advice = u.shot && !u.fired?.length ? [] : shotAdvice(game, u, opts)
+  const advice = !aids || (u.shot && !u.fired?.length) ? [] : shotAdvice(game, u, opts)
   // split fire: the weapon types that can still shoot (pistols have their own switch below)
   const guns = [...new Map(alive(u).flatMap((m) => weaponsOf(m)).filter((w) => w.profiles[0].range !== 'melee' && !w.profiles[0].keywords.closeQuarters).map((w) => [w.id, w])).values()]
   const fires = (id: string) => !opts.weapons || opts.weapons.includes(id)
   const toggleGun = (id: string) => {
     const next = guns.map((w) => w.id).filter((x) => (x === id ? !fires(x) : fires(x)))
     st.setShotOptions({ weapons: next.length === guns.length ? undefined : next })
+  }
+  // without the hints the player works out alone who can be shot, so nothing is sorted out for them
+  const blocked = (e: UnitState) => aids && st.aimTargetId !== e.id && !!shootPlan(game, u, e, opts).problem
+  const row = (e: UnitState) => {
+    const cmd = { type: 'shoot' as const, unitId: u.id, targetId: e.id, ...opts }
+    const plan = shootPlan(game, u, e, opts)
+    const a = advice.find((x) => x.targetId === e.id)
+    return (
+      <div key={e.id}>
+        <ActionButton cmd={cmd} label={tr('{value}Shoot at “{name}”{value2}', { value: a?.best ? '★ ' : '', name: e.name, value2: !st.settings.tabletop && plan.cover && !plan.problem ? tr(' (in cover)') : '' })} />
+        {a && !a.problem && <TargetAdviceView a={a} all={advice} />}
+        {!st.settings.tabletop && !plan.problem && <AttackPreview plan={plan} attacker={u} target={e} />}
+      </div>
+    )
   }
   return (
     <div className="flex flex-col gap-1">
@@ -834,7 +899,7 @@ function ShootControls({ u }: { u: UnitState }) {
         </fieldset>
       )}
       {u.shot && !!u.fired?.length && enemies.some((e) => !shootPlan(game, u, e, opts).problem) && (
-        <p className="rounded border border-emerald-700 bg-emerald-950/40 p-1 text-[11px] text-emerald-200">{tr('Some weapons of “{name}” have not fired yet: pick another target for them. On the tabletop every target is declared before the first die is rolled.', { name: u.name })}</p>
+        <p className="text-[11px] text-emerald-300">{tr('Some weapons of “{name}” have not fired yet: pick another target for them. On the tabletop every target is declared before the first die is rolled.', { name: u.name })}</p>
       )}
       <label className="flex items-center gap-2 text-xs">
         <input type="checkbox" checked={opts.usePistols} onChange={(e) => st.setShotOptions({ usePistols: e.target.checked })} /> {tr('Shoot pistols (Close-quarters)')}
@@ -844,19 +909,13 @@ function ShootControls({ u }: { u: UnitState }) {
           <input type="checkbox" disabled={u.ammoRuntsUsed} checked={opts.useAmmoRunts && !u.ammoRuntsUsed} onChange={(e) => st.setShotOptions({ useAmmoRunts: e.target.checked })} /> {tr('Ammo Runts (+1 to hit, once per battle)')}{u.ammoRuntsUsed && tr(' — used')}
         </label>
       )}
-      {enemies.map((e) => {
-        const cmd = { type: 'shoot' as const, unitId: u.id, targetId: e.id, ...opts }
-        const plan = shootPlan(game, u, e, opts)
-        const a = advice.find((x) => x.targetId === e.id)
-        return (
-          <div key={e.id}>
-            <ActionButton cmd={cmd} label={tr('{value}Shoot at “{name}”{value2}', { value: a?.best ? '★ ' : '', name: e.name, value2: plan.cover && !plan.problem ? tr(' (in cover)') : '' })} />
-            {a && !a.problem && <TargetAdviceView a={a} all={advice} />}
-            {!plan.problem && <AttackPreview plan={plan} attacker={u} target={e} />}
-          </div>
-        )
-      })}
-      {!u.shot && enemies.length > 0 && enemies.every((e) => shootPlan(game, u, e, opts).problem) && (
+      {enemies.filter((e) => !blocked(e)).map(row)}
+      {enemies.some(blocked) && (
+        <Sect title={tr('Cannot be shot at now')} meta={enemies.filter(blocked).length}>
+          <div className="flex flex-col gap-1">{enemies.filter(blocked).map(row)}</div>
+        </Sect>
+      )}
+      {aids && !u.shot && enemies.length > 0 && enemies.every((e) => shootPlan(game, u, e, opts).problem) && (
         <p className="text-[11px] text-stone-400">{tr('💡 Right now “{name}” cannot shoot at any target. Get closer or step out from behind cover in the next Movement phase, and for now pick another unit or end shooting.', { name: u.name })}</p>
       )}
     </div>
@@ -869,13 +928,12 @@ function ChargeForecastView({ u }: { u: UnitState }) {
   const list = chargeForecast(game, u)
   if (!list.length) return <p className="text-[11px] text-stone-400">{tr('No enemies within 12″ — nobody to charge.')}</p>
   const tone = { good: 'border-emerald-700', risky: 'border-amber-600', bad: 'border-rose-700' }
-  const head = { good: '✅', risky: '⚠', bad: '⛔' }
   return (
     <div className="flex flex-col gap-1 text-[11px]" aria-label={tr('Charge forecast')} data-testid="charge-forecast">
-      <b className="text-xs">{tr('⚔ Charge forecast')}</b>
+      <b className="text-xs">{plain(tr('⚔ Charge forecast'))}</b>
       {list.map((f) => (
-        <div key={f.targetId} className={`rounded border-l-4 bg-stone-900/70 px-2 py-1 ${tone[f.verdict]}`}>
-          <div>{head[f.verdict]} <b>{quote(f.name)}</b>: {forecastLine(f)}</div>
+        <div key={f.targetId} className={`border-l-2 px-2 py-1 ${tone[f.verdict]}`}>
+          <div><b>{quote(f.name)}</b>: {forecastLine(f)}</div>
           {f.warnings.map((w) => <div key={w} className="text-amber-300">{w}</div>)}
         </div>
       ))}
@@ -969,7 +1027,7 @@ function AttackReviewInner({ afterId }: { afterId: number }) {
         </div>
       )}
       {ex.result && <p className="mt-2 font-semibold text-yellow-200">{ex.result}</p>}
-      {lastStep && <p className="mt-1 text-xs text-stone-300">{tr('Result: {summary}', { summary: entry.summary })}</p>}
+      {lastStep && <p className="mt-1 text-xs text-stone-300">{tr('Result: {summary}', { summary: diceText(entry.summary) })}</p>}
       <div className="mt-3 flex items-center gap-2">
         <button className="btn" disabled={pos.e === 0 && pos.i === 0} onClick={prev}>{tr('◀ Back')}</button>
         <button className="btn btn-primary" onClick={next} autoFocus>{lastStep ? (lastEntry ? tr('Done ✓') : tr('Next weapon ▶')) : tr('Next ▶')}</button>
@@ -991,15 +1049,14 @@ function LastAttack() {
   for (let i = attacks.length - 1; i >= 0 && key(attacks[i]) === key(last); i--) group.unshift(attacks[i])
   const succ = (st: DiceEntry['steps'][number]) => st.dice.filter((d) => d.success).length
   return (
-    <section aria-label={tr('Last attack')}>
-      <h3 className="mb-1 text-xs font-semibold uppercase text-stone-400">{tr('Last attack')}</h3>
+    <Sect title={tr('Last attack')} label={tr('Last attack')} open>
       {group.map((d) => (
-        <div key={d.id} className="mb-1 rounded border border-stone-700 bg-stone-900/70 p-1.5 text-xs">
+        <div key={d.id} className="mb-2 text-xs">
           <div className="font-medium"><span style={{ color: FACTION_STYLE[d.player].secondary }}>■</span> {d.title}</div>
           {d.steps.map((x, i) => (
             <details key={i} className="mt-0.5">
               <summary className="cursor-pointer">
-                {i + 1}. {x.label}{x.target !== '—' ? ` (${x.target})` : ''}: {x.meta?.kind === 'attacks' || x.meta?.kind === 'damage' ? x.note : x.dice.length ? tr('{succ} of {length}{value}', { succ: succ(x), length: x.dice.length, value: x.meta?.kind === 'save' ? tr(' saved') : tr(' succeeded') }) : x.note}
+                {i + 1}. {x.label}{x.target !== '—' ? ` (${diceText(x.target)})` : ''}: {x.meta?.kind === 'attacks' || x.meta?.kind === 'damage' ? x.note : x.dice.length ? tr('{succ} of {length}{value}', { succ: succ(x), length: x.dice.length, value: x.meta?.kind === 'save' ? tr(' saved') : tr(' succeeded') }) : x.note}
               </summary>
               <div className="ml-3 mt-0.5 flex flex-wrap gap-1">
                 {x.dice.map((die, j) => <span key={j} className={`die ${die.success ? 'die-ok' : 'die-fail'} ${die.critical ? 'die-crit' : ''}`}>{die.value}</span>)}
@@ -1007,10 +1064,10 @@ function LastAttack() {
               {x.note && explain !== 'minimal' && x.dice.length > 0 && <p className="ml-3 text-[11px] text-stone-400">{x.note}</p>}
             </details>
           ))}
-          <p className="mt-0.5 text-stone-300">{d.summary}</p>
+          <p className="mt-0.5 text-stone-300">{diceText(d.summary)}</p>
         </div>
       ))}
-    </section>
+    </Sect>
   )
 }
 
@@ -1018,12 +1075,11 @@ function AiNotes() {
   const notes = useStore((s) => s.aiNotes)
   if (!notes.length) return null
   return (
-    <section>
-      <h3 className="mb-1 text-xs font-semibold uppercase text-stone-400">{tr('AI decisions')}</h3>
-      <ul className="flex max-h-48 flex-col-reverse gap-1 overflow-y-auto text-xs">
-        {[...notes].reverse().map((n) => <li key={n.id} className="rounded bg-stone-700/60 px-2 py-1">🤖 {n.text}</li>)}
+    <Sect title={tr('AI decisions')} meta={notes.length} open>
+      <ul className="flex max-h-48 flex-col gap-1.5 overflow-y-auto text-stone-300">
+        {[...notes].reverse().map((n) => <li key={n.id}>{n.text}</li>)}
       </ul>
-    </section>
+    </Sect>
   )
 }
 
@@ -1039,14 +1095,14 @@ function Tutorial() {
     if (done && l) complete(l.id)
   }, [done, l, complete])
   if (!l) return (
-    <div className="rounded border border-sky-700 bg-sky-950/50 p-2 text-xs">
-      {tr('🎓 Tutorial finished.')} <button className="text-sky-300 underline" onClick={() => st.resetTutorial()}>{tr('Redo')}</button>
+    <div className="text-xs text-stone-300">
+      {plain(tr('🎓 Tutorial finished.'))} <button className="text-sky-300 underline" onClick={() => st.resetTutorial()}>{tr('Redo')}</button>
     </div>
   )
   const n = LESSONS.filter((x) => st.tutorialDone.includes(x.id)).length
   return (
-    <div className="rounded border border-sky-600 bg-sky-950/60 p-2 text-xs" aria-label={tr('Tutorial')}>
-      <div className="mb-1 font-semibold text-sky-200">🎓 {l.title} <span className="text-sky-400">({n + 1}/{LESSONS.length})</span></div>
+    <div className="border-l-2 border-sky-400 pl-2.5 text-xs" aria-label={tr('Tutorial')}>
+      <div className="mb-1 font-semibold">{l.title} <span className="font-normal text-stone-400">({n + 1}/{LESSONS.length})</span></div>
       <p>{l.text(human)}</p>
       <div className="mt-1 flex gap-3">
         <button className="text-sky-300 underline" onClick={() => st.completeLesson(l.id)}>{tr('Skip step')}</button>
@@ -1064,7 +1120,7 @@ export function DiceFaces({ entry, compact = false }: { entry: DiceEntry; compac
     <div className="flex flex-col gap-1">
       {entry.steps.map((s, i) => (
         <div key={i} className="flex flex-wrap items-center gap-1">
-          <span className="w-24 shrink-0 text-[11px] text-stone-400">{s.label} {s.target !== '—' && s.target}</span>
+          <span className="w-24 shrink-0 text-[11px] text-stone-400">{s.label} {s.target !== '—' && diceText(s.target)}</span>
           {s.dice.map((d, j) => (
             <span
               key={j}
@@ -1078,85 +1134,71 @@ export function DiceFaces({ entry, compact = false }: { entry: DiceEntry; compac
           {s.note && explain !== 'minimal' && <span className="text-[11px] text-stone-300">{s.note}</span>}
         </div>
       ))}
-      <div className="text-xs text-stone-200">{entry.summary}</div>
+      <div className="text-xs text-stone-200">{diceText(entry.summary)}</div>
     </div>
   )
 }
 
+/** The bottom bar: the last roll, undo and restart. Unfolded: the dice and the log side by side above it. */
 export function BottomPanel() {
   const st = useStore()
   const game = st.game!
-  const [tab, setTab] = useState<'dice' | 'log'>('dice')
   const [open, setOpen] = useState<number | null>(null)
-  const human = st.settings.human
   const log = game.log.filter((l) => showAt(l.level, st.settings.explain))
-  const undoBtn = <button className="btn" disabled={!(st.deploying ? st.deployHistory : st.history).length} onClick={() => st.undo()} title={tr('Undo is available for actions without dice rolls')}>{tr('↶ Undo')}</button>
-  const restartBtn = st.shared ? null : <button className="btn" onClick={() => { if (confirm(tr('Restart the scenario? The current progress (autosave) will be replaced.'))) st.newGame() }} title={tr('Restart the scenario')}>{tr('⟲ Restart')}</button>
-  if (!st.layout.log) {
-    const last = game.diceLog.at(-1)
-    const openTab = (t: 'dice' | 'log') => { setTab(t); st.toggleLayout('log') }
-    return (
-      <div className="flex items-center gap-2 text-xs">
-        <button className="tab" onClick={() => openTab('dice')}>{tr('▲ Dice ({length})', { length: game.diceLog.length })}</button>
-        <button className="tab" onClick={() => openTab('log')}>{tr('▲ Log')}</button>
-        <span className="min-w-0 flex-1 truncate text-stone-400">{last ? tr('R{round} · {summary}', { round: last.round, summary: last.summary }) : ''}</span>
-        {undoBtn}
-        {restartBtn}
-      </div>
-    )
-  }
+  const last = game.diceLog.at(-1)
+  const mark = (p: PlayerId, round: number) => <span className="shrink-0 border-l-2 pl-1.5 text-stone-500 tabular-nums" style={{ borderColor: FACTION_STYLE[p].secondary }}>{tr('R{round}', { round })}</span>
   return (
-    <div className="flex h-full flex-col gap-2 md:flex-row">
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="mb-1 flex gap-1">
-          <button className={`tab ${tab === 'dice' ? 'tab-on' : ''}`} onClick={() => setTab('dice')}>{tr('Dice ({length})', { length: game.diceLog.length })}</button>
-          <button className={`tab ${tab === 'log' ? 'tab-on' : ''}`} onClick={() => setTab('log')}>{tr('Log')}</button>
-          <button className="tab ml-auto" onClick={() => st.toggleLayout('log')} title={tr('Collapse the log')}>{tr('▼ Collapse')}</button>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto rounded bg-stone-900 p-2 text-xs" aria-live="polite">
-          {tab === 'dice'
-            ? [...game.diceLog].reverse().map((d, idx) => (
-                <div key={d.id} className="mb-2 border-b border-stone-700 pb-1">
-                  <button className="w-full text-left font-medium text-stone-100" onClick={() => setOpen(open === d.id ? null : d.id)}>
-                    <span style={{ color: FACTION_STYLE[d.player].secondary }}>■</span> {tr('R{round} · {title}', { round: d.round, title: d.title })}
-                  </button>
-                  {idx === 0 || open === d.id ? <DiceFaces entry={d} compact={idx !== 0} /> : <div className="text-stone-400">{d.summary}</div>}
-                </div>
-              ))
-            : [...log].reverse().map((l) => (
-                <div key={l.id} className="border-b border-stone-800 py-0.5">
-                  <span className="text-stone-500">{tr('R{round}', { round: l.round })}</span> <span style={{ color: FACTION_STYLE[l.player].secondary }}>■</span> {l.text}
+    <div className="flex h-full flex-col gap-2">
+      {st.layout.log && (
+        <div className="grid min-h-0 flex-1 gap-x-6 gap-y-3 overflow-y-auto text-xs md:grid-cols-2 md:overflow-hidden" aria-live="polite">
+          <section className="flex min-h-0 flex-col">
+            <h3 className="sect-title mb-1">{tr('Dice ({length})', { length: game.diceLog.length })}</h3>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {[...game.diceLog].reverse().map((d, idx) => (
+                <div key={d.id} className="flex gap-2 border-t border-stone-700 py-1.5">
+                  {mark(d.player, d.round)}
+                  <div className="min-w-0 flex-1">
+                    <button className="w-full cursor-pointer text-left font-medium" aria-expanded={idx === 0 || open === d.id} onClick={() => setOpen(open === d.id ? null : d.id)}>{d.title}</button>
+                    {idx === 0 || open === d.id ? <DiceFaces entry={d} compact={idx !== 0} /> : <div className="text-stone-400">{diceText(d.summary)}</div>}
+                  </div>
                 </div>
               ))}
+            </div>
+          </section>
+          <section className="flex min-h-0 flex-col">
+            <h3 className="sect-title mb-1">{tr('Log')}</h3>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {[...log].reverse().map((l) => <div key={l.id} className="flex gap-2 border-t border-stone-700 py-1.5">{mark(l.player, l.round)}<span className="text-stone-300">{diceText(l.text)}</span></div>)}
+            </div>
+          </section>
         </div>
-      </div>
-      <div className="flex w-full flex-col gap-1 md:w-56">
-        <p className="text-[11px] text-stone-400">{st.deploying ? tr('Army placement before the battle') : tr('{item} · turn: {item2}{value}', { item: PHASE_NAME[game.phase], item2: FACTION_NAME[game.activePlayer], value: actor(game) !== human ? ` (${rivalName()})` : '' })}</p>
-        <p className="text-[11px] text-stone-500">{tr('Keys: Enter — confirm the move, Esc — cancel, R — ruler.')}</p>
-        {undoBtn}
-        {restartBtn}
-        <p className="text-[11px] text-stone-500">{scenarioById(game.scenarioId).name}</p>
+      )}
+      <div className="flex shrink-0 items-center gap-2 text-xs">
+        <button className="btn text-xs" aria-expanded={st.layout.log} onClick={() => st.toggleLayout('log')}>{st.layout.log ? tr('▼ Collapse') : tr('▲ Log')}</button>
+        <span className="min-w-0 flex-1 truncate text-stone-400">
+          {st.layout.log ? `${scenarioById(game.scenarioId).name} · ${tr('Keys: Enter — confirm the move, Esc — cancel, R — ruler.')}` : last ? tr('R{round} · {summary}', { round: last.round, summary: diceText(last.summary) }) : ''}
+        </span>
+        {!st.shared && <button className="cursor-pointer px-2 py-1 text-stone-400 hover:text-stone-100" onClick={() => { if (confirm(tr('Restart the scenario? The current progress (autosave) will be replaced.'))) st.newGame() }} title={tr('Restart the scenario')}>{tr('⟲ Restart')}</button>}
       </div>
     </div>
   )
 }
 
 /** The primary mission of a 44″×60″ battle: the card, the VP so far (by round, within the caps) and the actions going on. */
-function MissionCard({ game }: { game: GameState }) {
+function MissionCard({ game, me }: { game: GameState; me: PlayerId }) {
   const m = game.mission!
   const card = PRIMARY[m.primary]
   const act = card.action ? MISSION_ACTION[card.action] : null
   const busy = game.units.filter((u) => u.action && !isDestroyed(u))
   const objName = (id: string) => tr('O{value}', { value: game.objectives.findIndex((o) => o.id === id) + 1 })
   return (
-    <details className="rounded border border-emerald-700 bg-emerald-950/40 p-2 text-xs" open>
-      <summary className="cursor-pointer font-semibold text-emerald-200">{tr('🎯 Mission: {name}', { name: card.name })} <span className="font-normal text-stone-400">({card.nameEn})</span></summary>
+    <Sect title={card.name} meta={`${primaryTotal(m, me)}/${PRIMARY_CAP}`} label={plain(tr('🎯 Mission: {name}', { name: card.name }))}>
       <ul className="mt-1 list-disc space-y-0.5 pl-4 text-stone-200">
         {card.lines.map((l) => <li key={l}>{l}</li>)}
       </ul>
       {act && <p className="mt-1 text-stone-300"><b>{tr('Action “{name}”', { name: act.name })}</b> ({act.nameEn}): {act.text} {tr('The button is among the unit’s actions in the Shooting phase.')}</p>}
       <table className="mt-2 w-full text-center">
-        <thead><tr className="text-stone-400"><th className="text-left">{tr('Primary')}</th>{[1, 2, 3, 4, 5].map((r) => <th key={r} className={r === game.round ? 'text-emerald-300' : ''}>{tr('R{value}', { value: r })}</th>)}<th>{tr('End')}</th><th>{tr('Total')}</th></tr></thead>
+        <thead><tr className="text-stone-400"><th className="text-left">{tr('Primary')}</th>{[1, 2, 3, 4, 5].map((r) => <th key={r} className={r === game.round ? 'text-yellow-400' : ''}>{tr('R{value}', { value: r })}</th>)}<th>{tr('End')}</th><th>{tr('Total')}</th></tr></thead>
         <tbody>
           {sidesOf(game).map((p) => (
             <tr key={p}>
@@ -1171,7 +1213,7 @@ function MissionCard({ game }: { game: GameState }) {
       <p className="mt-1 text-stone-400">{tr('Limit: {round} VP per round, {battle} per battle (end-of-battle points are outside the round limit).', { round: ROUND_CAP, battle: PRIMARY_CAP })}</p>
       {busy.length > 0 && <p className="mt-1 text-amber-200">{tr('Performing an action: {list}.', { list: busy.map((u) => `${u.name} (${objName(u.action!.objectiveId)})`).join(', ') })}</p>}
       {m.markers.length > 0 && <p className="mt-1 text-stone-300">{tr('Operation markers: {list}.', { list: sidesOf(game).map((p) => `${FACTION_NAME[p]} — ${m.markers.filter((x) => x.owner === p).map((x) => objName(x.objectiveId)).join(', ') || tr('none|m')}`).join('; ') })}</p>}
-    </details>
+    </Sect>
   )
 }
 
@@ -1184,23 +1226,22 @@ function SecondaryPanel({ game, me }: { game: GameState; me: PlayerId }) {
   const run = (cmd: Command) => st.dispatch(cmd)
   if (!mine) return null
   return (
-    <details className="rounded border border-sky-700 bg-sky-950/40 p-2 text-xs" open>
-      <summary className="cursor-pointer font-semibold text-sky-200">{tr('🃏 Secondaries: {mode} — {total}/{cap} VP', { mode: mine.mode === 'tactical' ? tr('tactical|mode') : tr('fixed|mode'), total: secondaryTotal(mine), cap: SECONDARY_CAP })}</summary>
+    <Sect title={tr('Secondary')} meta={`${secondaryTotal(mine)}/${SECONDARY_CAP}`} label={plain(tr('🃏 Secondaries: {mode} — {total}/{cap} VP', { mode: mine.mode === 'tactical' ? tr('tactical|mode') : tr('fixed|mode'), total: secondaryTotal(mine), cap: SECONDARY_CAP }))}>
       {mine.active.length === 0 && <p className="mt-1 text-stone-400">{mine.mode === 'tactical' ? tr('Cards are drawn at the start of your Command phase.') : tr('No cards.')}</p>}
       {mine.active.map((c) => {
         const card = SECONDARY[c]
         const swap: Command = { type: 'secondary', op: 'swap', card: c }
         const marked = mine.toDiscard.includes(c)
         return (
-          <div key={c} className="mt-1 rounded bg-stone-900/60 p-1.5">
+          <div key={c} className="border-b border-stone-700 py-2 first:pt-0">
             <div className="font-semibold">{card.name} <span className="font-normal text-stone-400">({card.nameEn})</span>{mine.mode === 'fixed' && <span className="text-stone-400"> · {mine.cardVp[c] ?? 0}/{FIXED_CARD_CAP}</span>}</div>
             <div className="text-stone-300">{mine.mode === 'fixed' && card.fixedText ? card.fixedText : card.text}</div>
             {c === 'beacon' && mine.beacon && <div className="text-amber-200">{tr('Beacon: {name}', { name: game.units.find((u) => u.id === mine.beacon)?.name })}</div>}
             {c === 'temptingTarget' && mine.tempting && <div className="text-amber-200">{tr('Target: {obj}', { obj: tr('O{value}', { value: game.objectives.findIndex((o) => o.id === mine.tempting) + 1 }) })}</div>}
             {mine.mode === 'tactical' && game.activePlayer === me && !game.winner && (
               <div className="mt-1 flex flex-wrap gap-1">
-                {validate(game, swap).ok && <button className="btn text-xs" onClick={() => run(swap)} title={tr('Once per battle, in your Command phase')}>{tr('🔄 Swap for 1 CP')}</button>}
-                <button className={`btn text-xs ${marked ? 'btn-primary' : ''}`} onClick={() => run({ type: 'secondary', op: 'discard', card: c })} title={tr('The card leaves at the end of the turn, after scoring, if not achieved')}>{marked ? tr('✓ Discard at end of turn (+1 CP)') : tr('🗑 Discard at end of turn for +1 CP')}</button>
+                {validate(game, swap).ok && <button className="btn text-xs" onClick={() => run(swap)} title={tr('Once per battle, in your Command phase')}>{plain(tr('🔄 Swap for 1 CP'))}</button>}
+                <button className={`btn text-xs ${marked ? 'btn-primary' : ''}`} onClick={() => run({ type: 'secondary', op: 'discard', card: c })} title={tr('The card leaves at the end of the turn, after scoring, if not achieved')}>{marked ? tr('✓ Discard at end of turn (+1 CP)') : plain(tr('🗑 Discard at end of turn for +1 CP'))}</button>
               </div>
             )}
           </div>
@@ -1208,7 +1249,7 @@ function SecondaryPanel({ game, me }: { game: GameState; me: PlayerId }) {
       })}
       {mine.achieved.length > 0 && <p className="mt-1 text-emerald-300">{tr('Achieved: {list}.', { list: mine.achieved.map((a) => tr('{name} (+{vp}, R{round})', { name: SECONDARY[a.card].name, vp: a.vp, round: a.round })).join(', ') })}</p>}
       <table className="mt-2 w-full text-center">
-        <thead><tr className="text-stone-400"><th className="text-left">{tr('Secondary')}</th>{[1, 2, 3, 4, 5].map((r) => <th key={r} className={r === game.round ? 'text-sky-300' : ''}>{tr('R{value}', { value: r })}</th>)}<th>{tr('Total')}</th></tr></thead>
+        <thead><tr className="text-stone-400"><th className="text-left">{tr('Secondary')}</th>{[1, 2, 3, 4, 5].map((r) => <th key={r} className={r === game.round ? 'text-yellow-400' : ''}>{tr('R{value}', { value: r })}</th>)}<th>{tr('Total')}</th></tr></thead>
         <tbody>
           {sidesOf(game).filter((p) => sec[p]).map((p) => (
             <tr key={p}>
@@ -1221,7 +1262,7 @@ function SecondaryPanel({ game, me }: { game: GameState; me: PlayerId }) {
       </table>
       {sec[foe] && <p className="mt-1 text-stone-400">{tr('Opponent has ({mode}): {list}.', { mode: sec[foe].mode === 'tactical' ? tr('tactical|mode') : tr('fixed|mode'), list: sec[foe].active.map((c) => SECONDARY[c].name).join(', ') || tr('no active cards') })}</p>}
       <p className="mt-1 text-stone-400">{tr('Limit: {round} VP per round, {battle} per battle{perCard}. The “when drawn” choices (beacon, target, replacing an impossible card) are made by the game.', { round: SECONDARY_ROUND_CAP, battle: SECONDARY_CAP, perCard: mine.mode === 'fixed' ? tr(', {cap} per card', { cap: FIXED_CARD_CAP }) : '' })}</p>
-    </details>
+    </Sect>
   )
 }
 
@@ -1234,17 +1275,16 @@ function ReserveSetup() {
   const mine = reservesOf(game, human)
   const { reserved, limit } = reserveBudget(game, human)
   return (
-    <div className="rounded border border-violet-700 bg-violet-950/30 p-2 text-xs">
-      <h3 className="mb-1 font-semibold uppercase text-violet-200">{tr('Strategic Reserves — {reserved}/{limit} pts', { reserved, limit })}</h3>
+    <Sect title={tr('Strategic Reserves — {reserved}/{limit} pts', { reserved, limit })} open={mine.length > 0}>
       <p className="text-stone-300">{tr('A unit in Reserves is not set up now: from round {from}, in your Movement phase, it arrives whole within {edge}″ of any board edge and more than {enemy}″ from enemies (until round {deadline} — not in the enemy deployment zone; with Deep Strike — anywhere). A unit that has not arrived by the end of round {deadline} is destroyed. At most half the army’s points can go into Reserves.', { from: RESERVE_FROM_ROUND, edge: INGRESS_EDGE, enemy: INGRESS_ENEMY, deadline: RESERVE_DEADLINE })}</p>
       {sel && <button className="btn mt-1 w-full" onClick={() => st.toggleReserve(sel.id)}>{canDeepStrike(sel) ? tr('⏬ {name} — into Reserves (Deep Strike)', { name: sel.name }) : tr('⏬ {name} — into Reserves', { name: sel.name })}</button>}
       {mine.map((u) => (
-        <div key={u.id} className="mt-1 flex items-center justify-between gap-2 rounded bg-stone-900/60 px-2 py-1">
+        <div key={u.id} className="mt-1 flex items-center justify-between gap-2 py-1">
           <span>{u.name}{canDeepStrike(u) ? tr(' · Deep Strike') : ''}</span>
-          <button className="btn text-xs" onClick={() => st.toggleReserve(u.id)}>{tr('⏫ Onto the board')}</button>
+          <button className="btn text-xs" onClick={() => st.toggleReserve(u.id)}>{plain(tr('⏫ Onto the board'))}</button>
         </div>
       ))}
-    </div>
+    </Sect>
   )
 }
 
@@ -1261,15 +1301,15 @@ function ReservePanel({ game, me }: { game: GameState; me: PlayerId }) {
     else st.setMessage(tr('No place to arrive found: at the edge (within 6″) everywhere is closer than 8″ to enemies.'), 'error')
   }
   return (
-    <div className="rounded border border-violet-700 bg-violet-950/30 p-2 text-xs">
-      <div className="font-semibold text-violet-200">{game.round <= RESERVE_DEADLINE ? tr('⏬ Reserves — arrive by the end of round {n}', { n: RESERVE_DEADLINE }) : tr('⏬ Reserves')}</div>
+    <Sect title={plain(tr('⏬ Reserves'))} meta={mine.length} label={plain(game.round <= RESERVE_DEADLINE ? tr('⏬ Reserves — arrive by the end of round {n}', { n: RESERVE_DEADLINE }) : tr('⏬ Reserves'))} open={mine.length > 0 && !closed}>
+      {game.round <= RESERVE_DEADLINE && <p className="text-stone-400">{plain(tr('⏬ Reserves — arrive by the end of round {n}', { n: RESERVE_DEADLINE }))}</p>}
       {mine.map((u) => (
-        <div key={u.id} className="mt-1 rounded bg-stone-900/60 p-1.5">
+        <div key={u.id} className="mt-1 border-b border-stone-700 py-2">
           <div>{u.name}{canDeepStrike(u) ? tr(' · Deep Strike') : ''} · {tr('{count} models|short', { count: alive(u).length })}</div>
           {!closed && !game.winner && (
             <div className="mt-1 flex flex-wrap gap-1">
-              <button className={`btn text-xs ${st.arriving?.unitId === u.id ? 'btn-primary' : ''}`} onClick={() => st.startArrival(st.arriving?.unitId === u.id ? null : u.id)}>{tr('📍 Choose a spot on the board')}</button>
-              <button className="btn text-xs" onClick={() => auto(u.id)}>{tr('🎯 Place at the objective')}</button>
+              <button className={`btn text-xs ${st.arriving?.unitId === u.id ? 'btn-primary' : ''}`} onClick={() => st.startArrival(st.arriving?.unitId === u.id ? null : u.id)}>{plain(tr('📍 Choose a spot on the board'))}</button>
+              <button className="btn text-xs" onClick={() => auto(u.id)}>{plain(tr('🎯 Place at the objective'))}</button>
             </div>
           )}
         </div>
@@ -1277,35 +1317,31 @@ function ReservePanel({ game, me }: { game: GameState; me: PlayerId }) {
       {mine.length > 0 && closed && <p className="mt-1 text-stone-400">{tr('{reason} Rapid Ingress ({cp} CP) will be offered at the end of the opponent’s Movement phase.', { reason: closed, cp: RAPID_INGRESS_CP })}</p>}
       {st.arriving && <button className="btn mt-1 w-full text-xs" onClick={() => st.startArrival(null)}>{tr('✕ Cancel the spot choice')}</button>}
       {theirs.length > 0 && <p className="mt-1 text-stone-400">{tr('Opponent in Reserves: {list}.', { list: theirs.map((u) => u.name).join(', ') })}</p>}
-    </div>
+    </Sect>
   )
 }
 
 const PLAN_STYLE: Record<PlanKind, string> = {
-  score: 'text-emerald-200',
-  chance: 'text-sky-200',
-  keep: 'text-amber-200',
-  action: 'text-violet-200',
-  secondary: 'text-stone-200',
-  reserve: 'text-violet-200',
-  warn: 'text-rose-300',
+  score: 'border-emerald-400',
+  chance: 'border-emerald-400',
+  keep: 'border-amber-300',
+  action: 'border-stone-500',
+  secondary: 'border-stone-500',
+  reserve: 'border-stone-500',
+  warn: 'border-rose-400 text-rose-300',
 }
-const PLAN_ICON: Record<PlanKind, string> = { score: '🎯', chance: '➕', keep: '🛡', action: '🛰', secondary: '', reserve: '⏬', warn: '⚠' }
 
 /** «План хода»: what the mission and the cards would score now, which objectives to take or keep, actions, reserves. */
 function TurnPlan({ game, me }: { game: GameState; me: PlayerId }) {
   const lines = turnPlan(game, me)
   if (!lines.length) return null
   return (
-    <details className="rounded border border-sky-600 bg-sky-950/30 p-2 text-xs" open>
-      <summary className="cursor-pointer font-semibold text-sky-200">{game.activePlayer !== me ? tr('🧭 Turn plan (the opponent is moving now)') : tr('🧭 Turn plan')}</summary>
-      <ul className="mt-1 space-y-1">
-        {lines.map((l) => (
-          <li key={l.text} className={PLAN_STYLE[l.kind]}>{PLAN_ICON[l.kind] && <span className="mr-1">{PLAN_ICON[l.kind]}</span>}{l.text}</li>
-        ))}
+    <Sect title={plain(tr('🧭 Turn plan'))} label={plain(game.activePlayer !== me ? tr('🧭 Turn plan (the opponent is moving now)') : tr('🧭 Turn plan'))} open>
+      <ul className="flex flex-col gap-2">
+        {lines.map((l) => <li key={l.text} className={`border-l-2 pl-2 text-stone-200 ${PLAN_STYLE[l.kind]}`}>{plain(l.text)}</li>)}
       </ul>
-      <p className="mt-1 text-[11px] text-stone-400">{tr('Points are counted for the current board, with the limits of {round} per round and {battle} per battle. On the board by the objectives: “+N” is what taking the objective gives, “−N” is what you lose if you give it up.', { round: ROUND_CAP, battle: PRIMARY_CAP })}</p>
-    </details>
+      <p className="mt-2 text-[11px] text-stone-500">{tr('Points are counted for the current board, with the limits of {round} per round and {battle} per battle. On the board by the objectives: “+N” is what taking the objective gives, “−N” is what you lose if you give it up.', { round: ROUND_CAP, battle: PRIMARY_CAP })}</p>
+    </Sect>
   )
 }
 
@@ -1317,8 +1353,7 @@ function TransportSetup() {
   const sel = game.units.find((u) => u.id === st.selectedUnitId && u.owner === human)
   const transports = game.units.filter((u) => u.owner === human && isTransport(u))
   return (
-    <div className="rounded border border-amber-700 bg-amber-950/30 p-2 text-xs">
-      <h3 className="mb-1 font-semibold uppercase text-amber-200">{tr('🚚 Transports')}</h3>
+    <Sect title={plain(tr('🚚 Transports'))} open>
       <p className="text-stone-300">{tr('A unit can start the battle inside a transport: it is not set up now and gets out in your Movement phase, wholly within 3″ of the transport. A Dedicated Transport with nobody inside is removed before the battle.')}</p>
       {transports.map((t) => {
         const spec = transportSpec(t)!
@@ -1326,20 +1361,20 @@ function TransportSetup() {
         const used = inside.reduce((a, u) => a + placesOf(u, spec), 0)
         const canTake = sel && sel.id !== t.id && !carryProblem(game, sel, t)
         return (
-          <div key={t.id} className="mt-1 rounded bg-stone-900/60 p-1.5">
+          <div key={t.id} className="mt-1 border-b border-stone-700 py-2">
             <div className="font-medium">{t.name} · {tr('{used}/{capacity} places · {kinds}', { used, capacity: spec.capacity, kinds: spec.label })}</div>
             {inside.length === 0 && hasKeyword(t, 'DEDICATED TRANSPORT') && <div className="text-rose-300">{tr('⚠ Empty: it will be removed before the battle.')}</div>}
             {inside.map((u) => (
               <div key={u.id} className="mt-1 flex items-center justify-between gap-2">
                 <span>{u.name} · {tr('{count} models|short', { count: alive(u).length })}</span>
-                <button className="btn text-xs" onClick={() => st.leaveTransport(u.id)}>{tr('⏫ Onto the board')}</button>
+                <button className="btn text-xs" onClick={() => st.leaveTransport(u.id)}>{plain(tr('⏫ Onto the board'))}</button>
               </div>
             ))}
             {canTake && <button className="btn mt-1 w-full" onClick={() => st.embarkBeforeBattle(sel!.id, t.id)}>{tr('🚚 {name} — into {transport}', { name: sel!.name, transport: t.name })}</button>}
           </div>
         )
       })}
-    </div>
+    </Sect>
   )
 }
 
@@ -1355,20 +1390,19 @@ function TransportPanel({ game, me }: { game: GameState; me: PlayerId }) {
     else st.setMessage(tr('No room to get out: every model must be wholly within 3″ of the transport, not next to enemies.'), 'error')
   }
   return (
-    <div className="rounded border border-amber-700 bg-amber-950/30 p-2 text-xs">
-      <div className="font-semibold text-amber-200">{tr('🚚 In transports')}</div>
+    <Sect title={plain(tr('🚚 In transports'))} open>
       {mine.map((u) => {
         const t = game.units.find((x) => x.id === u.embarkedIn)
         const closed = disembarkWindow(game, u)
         return (
-          <div key={u.id} className="mt-1 rounded bg-stone-900/60 p-1.5">
+          <div key={u.id} className="mt-1 border-b border-stone-700 py-2">
             <div>{tr('{name} in {transport}', { name: u.name, transport: t?.name ?? '?' })} · {tr('{count} models|short', { count: alive(u).length })}</div>
             {!closed && !game.winner && t && (
               <>
                 <div className="text-stone-400">{disembarkMode(t) === 'tactical' ? tr('Tactical disembark: the transport has not moved yet, so the unit can still move after getting out.') : tr('Rapid disembark: the transport has already moved, so the unit gets out but makes no move and no charge this turn.')}</div>
                 <div className="mt-1 flex flex-wrap gap-1">
-                  <button className={`btn text-xs ${st.arriving?.unitId === u.id ? 'btn-primary' : ''}`} onClick={() => st.startDisembark(st.arriving?.unitId === u.id ? null : u.id)}>{tr('📍 Choose the side on the board')}</button>
-                  <button className="btn text-xs" onClick={() => auto(u.id)}>{tr('🚚 Get out towards the objective')}</button>
+                  <button className={`btn text-xs ${st.arriving?.unitId === u.id ? 'btn-primary' : ''}`} onClick={() => st.startDisembark(st.arriving?.unitId === u.id ? null : u.id)}>{plain(tr('📍 Choose the side on the board'))}</button>
+                  <button className="btn text-xs" onClick={() => auto(u.id)}>{plain(tr('🚚 Get out towards the objective'))}</button>
                 </div>
               </>
             )}
@@ -1378,6 +1412,6 @@ function TransportPanel({ game, me }: { game: GameState; me: PlayerId }) {
       })}
       {st.arriving?.disembark && <button className="btn mt-1 w-full text-xs" onClick={() => st.startDisembark(null)}>{tr('✕ Cancel the spot choice')}</button>}
       {theirs.length > 0 && <p className="mt-1 text-stone-400">{tr('Inside enemy transports: {list}.', { list: theirs.map((u) => u.name).join(', ') })}</p>}
-    </div>
+    </Sect>
   )
 }

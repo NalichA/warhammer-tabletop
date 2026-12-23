@@ -5,8 +5,9 @@ import { chargeWarning } from './game/chargeAdvice'
 import { aiEmbark, carryProblem, disembarkSpot, embark, emptyDedicated, leaveBeforeBattle } from './game/rules/transports'
 import { aiReserves, arrivalSpot, fromReserve, reserveProblem, toReserve } from './game/rules/reserves'
 import { decideAsync } from './game/ai/aiClient'
-import { seededRoller } from './game/dice/dice'
-import { actor, startGame, validate, type MoveOptions } from './game/engine'
+import { seededRoller, type DieKind, type Roller } from './game/dice/dice'
+import { manualRoller, missingDice, type DiceAsk, type DiceQueues } from './game/dice/manual'
+import { actor, apply, startGame, validate, type MoveOptions } from './game/engine'
 import { other, sidesOf } from './game/gameState'
 import {
   aiProposal, controllerOf, createMatch, isLocallyUndoable, localPlayerOf, nextEnvelope, soloAssignments, submit as submitCommand, undoTo,
@@ -19,7 +20,9 @@ import { applyPreset, deployWithPreset, recommendedPreset, type DeployPresetId }
 import { deploymentIssues, deploymentProblem } from './game/rules/deployment'
 import { parseLayout } from './game/terrainLayout'
 import { FACTIONS, type Command, type ExplainLevel, type GameState, type PlayerId, type SecondaryId, type Terrain, type Vec } from './game/types'
-import type { TutorialStart } from './ui/help'
+import { PHASE_HELP, type TutorialStart } from './ui/help'
+import { puzzleById } from './ui/puzzles'
+import { attackExam, chargeExam, distanceQuestion, katahNotes, TABLE_TIP, type ExamQuestion } from './ui/examQuestions'
 import { actionableUnits, canActNow } from './ui/guidance'
 import { quote, tr } from './i18n/index'
 
@@ -60,6 +63,12 @@ export interface Settings {
   aiLevel: AiLevel
   explain: ExplainLevel
   tutorial: boolean
+  /** tabletop mode: no hints before an action; the player names the rolls before an attack and a mistake is explained */
+  tabletop?: boolean
+  /** tabletop mode without the hints shown before an action (where a model can go, who it can target): a pure exam */
+  hideHints?: boolean
+  /** tabletop mode: the player rolls real dice and types them in (their attacks, charges, Advances and their saves) */
+  ownDice?: boolean
   scenarioId: string
   /** army-builder lists by faction; a faction without one fields its default training roster */
   armies?: Partial<Record<PlayerId, ArmyList>>
@@ -154,6 +163,37 @@ interface Store {
   moveOptions: MoveOptions
   /** user photos per model profile (data URLs), kept only in this browser */
   customTokens: Record<string, string>
+  /** tabletop mode: the attack waiting for the player's answers (`resolveQuiz` rolls it or drops it). `ai`: the opponent's
+   * attack on the player's unit, held until the player names their save; it is rolled either way */
+  quiz: { cmd: Command; questions: ExamQuestion[]; notes?: string[]; ai?: { envelope: CommandEnvelope; note: string } } | null
+  /** the next dispatch of the quizzed attack goes through */
+  quizPass: boolean
+  /** tabletop mode: answers this battle and rules mistakes (illegal actions tried) */
+  exam: { right: number; asked: number; slips: number }
+  /** tabletop mode: the teacher's card — why an action is illegal (`error`) or what was risky about it (`tip`) */
+  teach: { kind: 'error' | 'tip'; lines: string[] } | null
+  /** `picks`: the answers by question key; a question with `patch` changes the command with its pick */
+  resolveQuiz: (go: boolean, picks?: Record<string, number>) => void
+  answerExam: (right: boolean) => void
+  /** tabletop mode: the phase checklists already shown (`gameId:round:side:phase`) */
+  checkSeen: string[]
+  /** tabletop mode with own dice: the command waiting for the player's dice, what they typed so far and the next handful.
+   * `ai`: the opponent's attack (the player rolls only the saves), with the AI's note */
+  diceAsk: { env: CommandEnvelope; kinds: DieKind[]; queues: DiceQueues; ask: DiceAsk; ai?: string } | null
+  /** own dice typed for an attack that paused (a re-roll decision) before using them; the attack goes on with them */
+  diceCarry: DiceQueues | null
+  /** the values of the handful asked for */
+  enterDice: (values: number[]) => void
+  /** `appRolls`: the app rolls the rest; otherwise the command is dropped (only the player's own) */
+  dropDice: (appRolls: boolean) => void
+  toggleOwnDice: () => void
+  /** a situation against the Necrons on the board (its card asks the question; null once closed) */
+  puzzle: { id: string } | null
+  startPuzzle: (id: string) => void
+  closePuzzle: () => void
+  closeChecklist: (key: string, right: boolean) => void
+  closeTeach: () => void
+  toggleHints: () => void
 
   newGame: (s?: Partial<Settings>) => void
   startDeployment: (s?: Partial<Settings>) => void
@@ -166,7 +206,7 @@ interface Store {
   quit: () => void
   /** The single entry point for every command from any controller (local UI, AI, future remote).
    * Returns the full result (accepted action or reject code) so a network adapter can answer the sender. */
-  submit: (env: CommandEnvelope, opts?: { silent?: boolean }) => SubmitResult
+  submit: (env: CommandEnvelope, opts?: { silent?: boolean; roller?: Roller }) => SubmitResult
   /** Publish a match the pipeline already accepted (host: after `submit`; guest: after verifying the host's action). */
   commitAccepted: (prev: MatchState, r: { match: MatchState; action: ActionRecord }) => void
   /** Host: build a fresh battle for an online match (host seed, default positions) and publish it. */
@@ -330,17 +370,65 @@ function matchOf(game: GameState, match: MatchState | null, humanSetting: Player
   return createMatch(game, soloAssignments(human, other(game, human)), { gameId: match?.gameId ?? newGameId(game.rng) })
 }
 
+/** Own dice: what the player rolls for their attack, for their other commands (charge, Advance), and against the
+ * opponent's attack. */
+const ATTACK_KINDS: DieKind[] = ['attacks', 'hit', 'wound', 'damage']
+const OWN_KINDS: DieKind[] = [...ATTACK_KINDS, 'charge', 'advance']
+const SAVE_KINDS: DieKind[] = ['save', 'fnp']
+
+/** The dice the player rolls for this command: those of the attack it makes or resumes (a re-roll answer, a reaction
+ * that closes the window before the attack) go by who attacks, whoever sends the command; the rest by who sends it. */
+function diceKinds(s: GameState, cmd: Command, human: PlayerId, commander: PlayerId): DieKind[] {
+  const attack = cmd.type === 'shoot' || cmd.type === 'fight' ? cmd : s.pendingReroll?.cmd ?? s.reaction?.attack
+  if (attack) return s.units.find((u) => u.id === attack.unitId)?.owner === human ? ATTACK_KINDS : SAVE_KINDS
+  return commander === human ? OWN_KINDS : []
+}
+
+/** The next handful the player has to roll for this command (null: none, or the command fails anyway — submit says why). */
+function askDice(m: MatchState, env: CommandEnvelope, kinds: DieKind[], queues: DiceQueues): DiceAsk | null {
+  try {
+    return missingDice(seededRoller(m.state.rng), kinds, queues, (r) => apply(m.state, env.command, r))
+  } catch {
+    return null
+  }
+}
+
 const tutorialStartOf = (g: GameState): TutorialStart => ({ round: g.round, activePlayer: g.activePlayer, diceCount: g.diceLog.length })
 
 export const useStore = create<Store>((set, get) => {
   /** The match whose next decision belongs to the AI, or null (no battle, setup, review, finished, or a human's turn). */
   const aiMatch = (): MatchState | null => {
     const { game, settings } = get()
-    if (!game || get().deploying || get().review || game.winner) return null
+    if (!game || get().deploying || get().review || get().quiz || get().diceAsk || get().puzzle || game.winner) return null
     const m = matchOf(game, get().match, settings.human)
     return controllerOf(m).type === 'ai' ? m : null
   }
   /** Submit the AI's proposal (or force the end of the phase if it has none or seems stuck). */
+  const noteAi = (text: string) => set({ aiNotes: [...get().aiNotes, { id: Date.now() + Math.random(), text }].slice(-30) })
+  /** Roll a command with the dice the player typed. An attack that pauses for a re-roll keeps the unused ones for later. */
+  const rollTyped = (m: MatchState, env: CommandEnvelope, kinds: DieKind[], queues: DiceQueues, note?: string): boolean => {
+    const roller = manualRoller(seededRoller(m.state.rng), kinds, queues)
+    set({ diceAsk: null, diceCarry: null })
+    const r = get().submit(env, { roller, silent: !!note })
+    if (r.ok && r.match.state.pendingReroll) set({ diceCarry: roller.left() })
+    if (r.ok && note) noteAi(note)
+    return r.ok
+  }
+  /** Own dice for a command of `commander`: ask for the first handful, or roll it with the dice already typed.
+   * null: the player rolls nothing here (or own dice are off). */
+  const ownDice = (m: MatchState, env: CommandEnvelope, commander: PlayerId, note?: string): 'asked' | boolean | null => {
+    const { settings } = get()
+    if (!settings.tabletop || !settings.ownDice || get().shared) return null
+    const kinds = diceKinds(m.state, env.command, settings.human, commander)
+    if (!kinds.length) return null
+    const queues = get().diceCarry ?? {}
+    const ask = askDice(m, env, kinds, queues)
+    if (ask) {
+      set({ diceAsk: { env, kinds, queues, ask, ...(note ? { ai: note } : {}) }, teach: null })
+      return 'asked'
+    }
+    return Object.keys(queues).length ? rollTyped(m, env, kinds, queues, note) : null
+  }
   const applyAiProposal = (m: MatchState, p: { envelope: CommandEnvelope; decision: AiDecision } | null): boolean => {
     let env = p?.envelope
     if (!env || get().aiActionsThisTurn >= MAX_AI_ACTIONS_PER_TURN) {
@@ -348,9 +436,21 @@ export const useStore = create<Store>((set, get) => {
       env = nextEnvelope(m, controllerOf(m).playerId, { type: 'endPhase' })
       if (!validate(m.state, env.command).ok) return false
     }
-    const ok = get().submit(env).ok
-    if (ok && env.command.type !== 'endPhase' && p)
-      set({ aiNotes: [...get().aiNotes, { id: Date.now() + Math.random(), text: p.decision.explanation }].slice(-30) })
+    // tabletop mode: an attack on the player's unit waits until the player names their save, as the defender at a table
+    const cmd = env.command
+    const { settings } = get()
+    if (p && settings.tabletop && (cmd.type === 'shoot' || cmd.type === 'fight') && m.state.units.find((u) => u.id === cmd.targetId)?.owner === settings.human && validate(m.state, cmd).ok) {
+      const questions = attackExam(m.state, cmd).filter((q) => q.kind === 'save' || q.kind === 'damage')
+      if (questions.length) {
+        set({ quiz: { cmd, questions, ai: { envelope: env, note: p.decision.explanation } }, teach: null })
+        return true
+      }
+    }
+    // own dice: the player's saves against this attack, or the rest of their own attack the AI's answer resumes
+    const own = p ? ownDice(m, env, other(m.state, settings.human), p.decision.explanation) : null
+    if (own === 'asked') return true
+    const ok = own ?? get().submit(env).ok
+    if (own === null && ok && env.command.type !== 'endPhase' && p) noteAi(p.decision.explanation)
     set({ aiActionsThisTurn: get().aiActionsThisTurn + 1, history: [] })
     return ok
   }
@@ -384,6 +484,14 @@ export const useStore = create<Store>((set, get) => {
   shotOptions: { profiles: {}, usePistols: false, useAmmoRunts: false },
   moveOptions: { fly: false, swift: false },
   customTokens: loadTokens(),
+  quiz: null,
+  quizPass: false,
+  exam: { right: 0, asked: 0, slips: 0 },
+  teach: null,
+  checkSeen: [],
+  diceAsk: null,
+  diceCarry: null,
+  puzzle: null,
 
   newGame: (patch = {}) => {
     if (get().shared) return // an online match is left through `leaveRoom`
@@ -396,7 +504,7 @@ export const useStore = create<Store>((set, get) => {
     const game = startGame(built.game, r)
     const match = createMatch(game, soloAssignments(settings.human, settings.opponent), { gameId: newGameId(seed) })
     saveMatch(AUTOSAVE_KEY, match, settings.human)
-    set({ game, match, settings, selectedUnitId: autoSelect(game, null, settings.human, null), draft: {}, history: [], aiNotes: [], message: null, deploying: null, deployHistory: [], review: null, aimTargetId: null, tutorialStart: tutorialStartOf(game), aiActionsThisTurn: 0, measure: { a: null, b: null, range: 12 } })
+    set({ game, match, settings, selectedUnitId: autoSelect(game, null, settings.human, null), draft: {}, history: [], aiNotes: [], message: null, deploying: null, deployHistory: [], review: null, aimTargetId: null, tutorialStart: tutorialStartOf(game), aiActionsThisTurn: 0, measure: { a: null, b: null, range: 12 }, exam: { right: 0, asked: 0, slips: 0 }, quiz: null, teach: null, diceAsk: null, diceCarry: null, puzzle: null })
   },
 
   /** Guided setup: the human places their units, the AI army stands at the
@@ -414,7 +522,7 @@ export const useStore = create<Store>((set, get) => {
     // the AI fills its Dedicated Transports (an empty one would be removed before the battle)
     aiEmbark(game, settings.opponent)
     const first = game.units.find((u) => u.owner === settings.human)?.id ?? null
-    set({ game, match: null, settings, deploying: { placed: [] }, deployHistory: [], review: null, aimTargetId: null, selectedUnitId: first, draft: {}, history: [], aiNotes: [], message: null, groupDrag: true, measuring: false, aiActionsThisTurn: 0, measure: { a: null, b: null, range: 12 } })
+    set({ game, match: null, settings, deploying: { placed: [] }, deployHistory: [], review: null, aimTargetId: null, selectedUnitId: first, draft: {}, history: [], aiNotes: [], message: null, groupDrag: true, measuring: false, aiActionsThisTurn: 0, measure: { a: null, b: null, range: 12 }, exam: { right: 0, asked: 0, slips: 0 }, quiz: null, teach: null, diceAsk: null, diceCarry: null, puzzle: null })
   },
 
   placeUnit: (unitId) => {
@@ -491,7 +599,7 @@ export const useStore = create<Store>((set, get) => {
       return { ok: false, code: 'illegal', reason }
     }
     const prev = matchOf(game, get().match, settings.human)
-    const r = submitCommand(prev, env)
+    const r = submitCommand(prev, env, opts?.roller)
     if (!r.ok) {
       set(opts?.silent ? { match: prev } : { match: prev, message: { text: r.reason, kind: 'error' } })
       return r
@@ -636,8 +744,29 @@ export const useStore = create<Store>((set, get) => {
   dispatch: (cmd) => {
     const { game, settings } = get()
     if (!game) return false
+    const table = !!settings.tabletop && !get().shared
+    // tabletop mode: before an attack the player names the rolls (once; `resolveQuiz` sends it again with the pass)
+    if (table && (cmd.type === 'shoot' || cmd.type === 'fight' || cmd.type === 'declareCharge') && validate(game, cmd).ok) {
+      if (get().quizPass) set({ quizPass: false })
+      else {
+        const asked = cmd.type === 'declareCharge' ? chargeExam(game, cmd.unitId) : attackExam(game, cmd)
+        // the eye test first: the target of a shot, or the nearest enemy of a charge
+        const eyeOn = cmd.type === 'shoot' ? cmd.targetId : cmd.type === 'declareCharge' ? asked[0]?.key.split('|')[1] : undefined
+        const eye = eyeOn ? distanceQuestion(game, cmd.unitId, eyeOn) : null
+        const questions = eye && asked.length ? [eye, ...asked] : asked
+        if (questions.length) {
+          set({ quiz: { cmd, questions, notes: katahNotes(game, cmd) }, teach: null })
+          return false
+        }
+      }
+    }
+    // tabletop mode: no question before a risky charge or Advance; the teacher explains it afterwards
+    const risk = table && validate(game, cmd).ok ? (() => {
+      const unit = 'unitId' in cmd ? game.units.find((u) => u.id === cmd.unitId) : undefined
+      return unit && (cmd.type === 'declareCharge' ? chargeWarning(game, unit) : cmd.type === 'declareAdvance' ? advanceWarning(game, unit) : null)
+    })() : null
     // a charge the forecast advises against: ask first (not in the «minimal» explanation mode)
-    if (cmd.type === 'declareCharge' && settings.explain !== 'minimal' && validate(game, cmd).ok) {
+    if (cmd.type === 'declareCharge' && settings.explain !== 'minimal' && !table && validate(game, cmd).ok) {
       if (get().chargeOk === cmd.unitId) set({ chargeOk: null })
       else {
         const unit = game.units.find((u) => u.id === cmd.unitId)
@@ -649,7 +778,7 @@ export const useStore = create<Store>((set, get) => {
       }
     }
     // an Advance that costs the unit its shooting: ask first too
-    if (cmd.type === 'declareAdvance' && settings.explain !== 'minimal' && validate(game, cmd).ok) {
+    if (cmd.type === 'declareAdvance' && settings.explain !== 'minimal' && !table && validate(game, cmd).ok) {
       if (get().chargeOk === `advance:${cmd.unitId}`) set({ chargeOk: null })
       else {
         const unit = game.units.find((u) => u.id === cmd.unitId)
@@ -669,7 +798,71 @@ export const useStore = create<Store>((set, get) => {
     const shared = get().shared
     // a guest never applies anything: the host decides, the accepted action comes back
     if (shared?.role === 'guest') return !!shared.send && shared.send(env)
-    return get().submit(env).ok
+    // own dice: the first handful the player has to roll (none: nothing of theirs is rolled)
+    const own = table ? ownDice(m, env, settings.human) : null
+    if (own === 'asked') return false
+    if (own !== null) return own
+    const r = get().submit(env)
+    if (table && !r.ok) {
+      // the teacher: what is wrong, the rule, and how to check it at the table
+      const { exam } = get()
+      set({ message: null, teach: { kind: 'error', lines: [r.reason, PHASE_HELP[game.phase].long, TABLE_TIP[game.phase]] }, exam: { ...exam, slips: exam.slips + 1 } })
+    } else if (r.ok && risk) set({ teach: { kind: 'tip', lines: risk.why } })
+    return r.ok
+  },
+
+  resolveQuiz: (go, picks = {}) => {
+    const q = get().quiz
+    if (q?.ai) {
+      // the opponent's attack is rolled whatever the answers were (a stale one is dropped: the AI decides again)
+      set({ quiz: null })
+      // own dice: the player rolls the saves of their unit
+      const { settings } = get()
+      if (ownDice(matchOf(get().game!, get().match, settings.human), q.ai.envelope, settings.opponent, q.ai.note) !== null) return
+      if (get().submit(q.ai.envelope, { silent: true }).ok)
+        set({ aiNotes: [...get().aiNotes, { id: Date.now() + Math.random(), text: q.ai.note }].slice(-30) })
+      return
+    }
+    set({ quiz: null, quizPass: go && !!q })
+    if (go && q) get().dispatch(q.questions.reduce((c, x) => (x.patch && x.key in picks ? x.patch(c, picks[x.key]) : c), q.cmd))
+  },
+  answerExam: (right) => {
+    const e = get().exam
+    set({ exam: { ...e, asked: e.asked + 1, right: e.right + (right ? 1 : 0) } })
+  },
+  closeTeach: () => set({ teach: null }),
+  closeChecklist: (key, right) => {
+    get().answerExam(right)
+    set({ checkSeen: [...get().checkSeen, key].slice(-40) })
+  },
+  toggleHints: () => get().setSettings({ hideHints: !get().settings.hideHints }),
+  toggleOwnDice: () => get().setSettings({ ownDice: !get().settings.ownDice }),
+  startPuzzle: (id) => {
+    const p = puzzleById(id)
+    if (!p || get().shared) return
+    const game = p.build()
+    const settings = normalizeSettings({ ...get().settings, human: 'adeptus_custodes', opponent: 'necrons', scenarioId: 'strike-force', tabletop: true })
+    const match = createMatch(game, soloAssignments(settings.human, settings.opponent), { gameId: newGameId(game.rng) })
+    set({ game, match, settings, puzzle: { id }, selectedUnitId: autoSelect(game, null, settings.human, null), draft: {}, history: [], aiNotes: [], message: null, deploying: null, deployHistory: [], review: null, aimTargetId: null, tutorialStart: tutorialStartOf(game), aiActionsThisTurn: 0, quiz: null, teach: null, diceAsk: null, diceCarry: null })
+  },
+  closePuzzle: () => set({ puzzle: null }),
+  enterDice: (values) => {
+    const d = get().diceAsk
+    const { game, settings } = get()
+    if (!d || !game) return
+    const queues = { ...d.queues, [d.ask.key]: [...(d.queues[d.ask.key] ?? []), ...values] }
+    const m = matchOf(game, get().match, settings.human)
+    const ask = askDice(m, d.env, d.kinds, queues)
+    if (ask) return set({ diceAsk: { ...d, queues, ask } })
+    rollTyped(m, d.env, d.kinds, queues, d.ai)
+  },
+  dropDice: (appRolls) => {
+    const d = get().diceAsk
+    if (!d) return
+    set({ diceAsk: null, diceCarry: null })
+    if (!appRolls && !d.ai) return
+    const r = get().submit(d.env, { silent: !!d.ai })
+    if (r.ok && d.ai) noteAi(d.ai)
   },
 
   /** One AI decision; returns false when the deciding side is not AI-controlled. */

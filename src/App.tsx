@@ -51,7 +51,7 @@ function useAiLoop() {
   const game = useStore((s) => s.game)
   const human = useStore((s) => s.settings.human)
   const aiStep = useStore((s) => s.aiStepAsync)
-  const paused = useStore((s) => !!s.deploying || !!s.review || !!s.shared)
+  const paused = useStore((s) => !!s.deploying || !!s.review || !!s.quiz || !!s.diceAsk || !!s.puzzle || !!s.shared)
   // slower AI for beginners so each enemy action can be followed
   const delay = useStore((s) => (s.playOut ? PLAY_OUT_MS : s.settings.explain === 'beginner' ? AI_STEP_MS * 2 : AI_STEP_MS))
   useEffect(() => {
@@ -69,7 +69,7 @@ function usePlayOut() {
   const human = useStore((s) => s.settings.human)
   const step = useStore((s) => s.playOutStep)
   const setPlayOut = useStore((s) => s.setPlayOut)
-  const paused = useStore((s) => !!s.deploying || !!s.review || !!s.shared)
+  const paused = useStore((s) => !!s.deploying || !!s.review || !!s.quiz || !!s.diceAsk || !!s.puzzle || !!s.shared)
   useEffect(() => {
     if (!on) return
     if (!game || game.winner || !sidesOf(game).some((p) => wipedOut(game, p))) return setPlayOut(false)
@@ -94,16 +94,16 @@ function GameScreen() {
   const [overClosedFor, setOverClosedFor] = useState<typeof game | null>(null)
   const lastDice = game.diceLog.at(-1)
   return (
-    <div className="grid h-full grid-rows-[auto_1fr_auto] bg-stone-900 text-stone-100">
-      <header className="flex flex-wrap items-center gap-2 border-b border-stone-700 bg-stone-950 px-3 py-2">
-        <h1 className="mr-2 font-bold">{tr('Tabletop Trainer')}</h1>
+    <div className="grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] bg-stone-900 text-stone-100">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-stone-700 bg-stone-950 px-3 py-2">
+        <h1 className="font-display mr-2 text-xl uppercase">{tr('Tabletop Trainer')}</h1>
         {st.deploying ? (
           <span className="rounded bg-yellow-600 px-2 py-0.5 text-sm font-semibold text-black">{tr('Setup: army placement')}</span>
         ) : (
           <>
             <span className="rounded bg-stone-800 px-2 py-0.5 text-sm">{tr('Round {round}/{maxRounds}', { round: game.round, maxRounds: game.maxRounds })}</span>
-            {missionName(game) && <span className="rounded bg-emerald-900 px-2 py-0.5 text-xs" title={tr('Primary mission of both sides: {name}', { name: missionName(game) })}>🎯 {missionName(game)!.split(' (')[0]}</span>}
-            {mapLine(game) && <span className="hidden rounded bg-stone-800 px-2 py-0.5 text-xs xl:inline" title={mapLine(game)!}>🗺 {mapLine(game)!.split(' (')[0]}</span>}
+            {missionName(game) && <span className="text-xs text-stone-400" title={tr('Primary mission of both sides: {name}', { name: missionName(game) })}>{missionName(game)!.split(' (')[0]}</span>}
+            {mapLine(game) && <span className="hidden text-xs text-stone-400 xl:inline" title={mapLine(game)!}>{mapLine(game)!.split(' (')[0]}</span>}
             <span className="rounded px-2 py-0.5 text-sm" style={{ background: FACTION_STYLE[game.activePlayer].primary }}>
               {tr('Turn: {item}', { item: FACTION_NAME[game.activePlayer] })}
             </span>
@@ -116,19 +116,22 @@ function GameScreen() {
         {game.players.tyranids?.hyperAdaptation && <span className="rounded bg-purple-800 px-2 py-0.5 text-xs" title={tr('Tyranid hyper-adaptation for the whole battle')}>{HYPER_NAME[game.players.tyranids.hyperAdaptation]}</span>}
         {game.players.adeptus_mechanicus?.imperative && <span className="rounded bg-amber-800 px-2 py-0.5 text-xs" title={tr('Adeptus Mechanicus army Imperative doctrine')}>{game.players.adeptus_mechanicus.imperative === 'protector' ? tr('Protector') : tr('Conqueror')}</span>}
         <div className="ml-auto flex flex-wrap gap-1">
-          {/* icons only on laptop widths; labels from 1536px */}
-          <button className={`btn ${st.measuring ? 'btn-primary' : ''}`} onClick={() => st.toggleMeasure()} aria-pressed={st.measuring} title={tr('Ruler (R)')} aria-label={tr('Ruler')}>📏<span className="hidden 2xl:inline"> {tr('Ruler')}</span></button>
-          <button className="btn" disabled={!!st.deploying} onClick={() => st.save()} title={tr('Save')} aria-label={tr('Save')}>💾<span className="hidden 2xl:inline"> {tr('Save')}</span></button>
-          <button className="btn" disabled={!!st.shared} onClick={() => st.load()} title={tr('Load')} aria-label={tr('Load')}>📂<span className="hidden 2xl:inline"> {tr('Load')}</span></button>
-          {game.winner && <button className="btn" onClick={() => setOverClosedFor(null)} title={tr('Battle results')} aria-label={tr('Results')}>🏆<span className="hidden 2xl:inline"> {tr('Results')}</span></button>}
-          <button className="btn" onClick={() => setSettingsOpen(true)} title={tr('Settings')} aria-label={tr('Settings')}>⚙<span className="hidden 2xl:inline"> {tr('Settings')}</span></button>
-          <button className="btn" onClick={() => setLegalOpen(true)} title={tr('About & legal')} aria-label={tr('About & legal')}>ⓘ</button>
-          <button className="btn" onClick={() => (st.shared ? window.confirm(tr('Leave the online game? Your opponent will see that you disconnected.')) && leaveRoom() : st.quit())} title={st.shared ? tr('Leave the game') : tr('Main menu')} aria-label={tr('Menu')}>☰<span className="hidden 2xl:inline"> {tr('Menu')}</span></button>
+          <button className={`btn ${st.measuring ? 'btn-primary' : ''}`} onClick={() => st.toggleMeasure()} aria-pressed={st.measuring} title={tr('Ruler (R)')} aria-label={tr('Ruler')}>📏<span className="hidden sm:inline"> {tr('Ruler')}</span></button>
+          {game.winner && <button className="btn" onClick={() => setOverClosedFor(null)} aria-label={tr('Results')}>🏆 {tr('Battle results')}</button>}
+          <button className="btn" popoverTarget="game-menu" aria-label={tr('Menu')}>☰<span className="hidden sm:inline"> {tr('Menu')}</span></button>
+          {/* native popover: closes on Esc and on a click outside */}
+          <div id="game-menu" popover="auto" className="fixed inset-auto top-14 right-2 m-0 w-60 rounded-xl border border-stone-600 bg-stone-800 p-1.5 text-stone-100 shadow-2xl" onClick={(e) => e.currentTarget.hidePopover?.()}>
+            <button className="menu-item" disabled={!!st.deploying} onClick={() => st.save()}>{tr('Save')}</button>
+            <button className="menu-item" disabled={!!st.shared} onClick={() => st.load()}>{tr('Load')}</button>
+            <button className="menu-item" onClick={() => setSettingsOpen(true)}>{tr('Settings')}</button>
+            <button className="menu-item" onClick={() => setLegalOpen(true)}>{tr('About & legal')}</button>
+            <button className="menu-item border-t border-stone-600" onClick={() => (st.shared ? window.confirm(tr('Leave the online game? Your opponent will see that you disconnected.')) && leaveRoom() : st.quit())}>{st.shared ? tr('Leave the game') : tr('Main menu')}</button>
+          </div>
         </div>
       </header>
 
-      <main className={`grid min-h-0 grid-cols-1 overflow-y-auto md:grid-cols-2 lg:overflow-hidden ${st.layout.roster ? 'lg:grid-cols-[240px_1fr_270px] 2xl:grid-cols-[300px_1fr_320px]' : 'lg:grid-cols-[60px_1fr_280px] 2xl:grid-cols-[60px_1fr_320px]'}`}>
-        <aside className="order-2 border-r border-stone-700 p-2 lg:order-1 lg:overflow-y-auto"><PanelBoundary name={tr('Units')} resetKey={st.selectedUnitId}><RosterPanel /></PanelBoundary></aside>
+      <main className={`grid min-h-0 grid-cols-1 overflow-y-auto md:grid-cols-2 lg:overflow-hidden ${st.layout.roster ? 'lg:grid-cols-[250px_1fr_280px] xl:grid-cols-[280px_1fr_310px]' : 'lg:grid-cols-[60px_1fr_280px] xl:grid-cols-[60px_1fr_310px]'}`}>
+        <aside className="order-2 min-w-0 border-r border-stone-700 p-3 lg:order-1 lg:overflow-x-hidden lg:overflow-y-auto"><PanelBoundary name={tr('Units')} resetKey={st.selectedUnitId}><RosterPanel /></PanelBoundary></aside>
         <section className="relative order-1 h-[60vh] min-w-0 overflow-hidden md:col-span-2 lg:order-2 lg:col-span-1 lg:h-auto">
           <Board />
           <OnlineBanner />
@@ -141,10 +144,10 @@ function GameScreen() {
             </div>
           )}
         </section>
-        <aside className="order-3 border-l border-stone-700 p-2 lg:overflow-y-auto"><PanelBoundary name={tr('Actions')} resetKey={st.selectedUnitId}><ActionPanel /></PanelBoundary></aside>
+        <aside className="order-3 min-w-0 border-l border-stone-700 p-3 lg:overflow-x-hidden lg:overflow-y-auto"><PanelBoundary name={tr('Actions')} resetKey={st.selectedUnitId}><ActionPanel /></PanelBoundary></aside>
       </main>
 
-      <footer className={`${st.layout.log ? 'h-48' : ''} border-t border-stone-700 p-2`}><PanelBoundary name={tr('Log')}><BottomPanel /></PanelBoundary></footer>
+      <footer className={`${st.layout.log ? 'h-56' : ''} border-t border-stone-700 p-2`}><PanelBoundary name={tr('Log')}><BottomPanel /></PanelBoundary></footer>
       {game.winner && !st.deploying && overClosedFor !== game && (
         <BattleOverDialog game={{ ...game, winner: game.winner }} human={st.settings.human} onClose={() => setOverClosedFor(game)} onNewBattle={() => (st.shared ? leaveRoom() : st.startDeployment())} />
       )}

@@ -4,9 +4,14 @@ import { PORTRAIT_PROFILES, portraitFor } from '../assets/tokenArt'
 import { PROFILES } from '../game/data/datasheets'
 import { getUnit } from '../game/gameState'
 import { bare, column, place } from '../game/__tests__/helpers'
-import { actionableUnits, canActNow, nextPhaseLabel, nextStepHint, targetCommand } from './guidance'
+import { actionableUnits, canActNow, nextPhaseLabel, canPassPhase, nextStepHint, targetCommand } from './guidance'
+import { diceText } from './help'
 
 const ui = { selectedUnitId: null, draft: {}, measuring: false }
+
+it('shows random damage with one D', () => {
+  expect(diceText('0 урона (DD6+2), D2, DD3')).toBe('0 урона (D6+2), D2, D3')
+})
 
 describe('guidance', () => {
   it('lists units that can still move, and drops them after moving', () => {
@@ -40,6 +45,17 @@ describe('guidance', () => {
     expect(nextPhaseLabel(s)).toBe('Далее: Стрельба')
     s.phase = 'fight'
     expect(nextPhaseLabel(s)).toBe('Завершить ход')
+  })
+  it('offers no charge or fight when no enemy is in reach, unless the skipping is off', () => {
+    const far = bare('shooting')
+    for (const u of far.units) for (const m of u.models) m.pos = { x: u.owner === 'marines' ? 2 : 28, y: m.pos.y }
+    expect(nextPhaseLabel(far, true)).toBe('Завершить ход')
+    expect(nextPhaseLabel(far)).toBe('Далее: Атака')
+    expect(canPassPhase({ ...far, phase: 'charge' }, 'marines')).toBe(true)
+    const near = bare('shooting')
+    for (const u of near.units) for (const m of u.models) m.pos = { x: u.owner === 'marines' ? 10 : 16, y: m.pos.y }
+    expect(nextPhaseLabel(near, true)).toBe('Далее: Атака')
+    expect(canPassPhase({ ...near, phase: 'charge' }, 'marines')).toBe(false)
   })
 })
 

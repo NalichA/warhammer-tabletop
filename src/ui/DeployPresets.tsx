@@ -5,6 +5,7 @@ import { alive, other, radiusOf, sidesOf, unitsOf } from '../game/gameState'
 import { deploymentZone } from '../game/rules/deployment'
 import type { GameState, PlayerId } from '../game/types'
 import { useStore } from '../store'
+import { plain } from './help'
 import { tr } from '../i18n/index'
 
 // Deployment presets as cards: each shows where this army would stand in that doctrine on this board,
@@ -96,7 +97,7 @@ export function DeployPresetCards() {
 
   return (
     <div aria-label={tr('Quick deployment')}>
-      <h3 className="mb-1 text-xs font-semibold uppercase text-stone-400">{tr('⚡ Quick deployment')}</h3>
+      <h3 className="sect-title mb-1">{plain(tr('⚡ Quick deployment'))}</h3>
       <p className="mb-1 text-[11px] text-stone-400">{tr('Choose a formation — the whole army will line up in it. Afterwards any unit can be moved.')}</p>
       <div className="grid grid-cols-2 gap-1.5">
         {DEPLOY_PRESETS.map((p) => {
@@ -115,7 +116,7 @@ export function DeployPresetCards() {
             >
               <div className="flex items-center justify-between gap-1">
                 <span className="text-xs font-semibold">
-                  {p.icon} {p.name}
+                  {p.name}
                 </span>
                 {p.id === best && <span className="rounded bg-emerald-700 px-1 text-[10px] text-emerald-50">{tr('rec.')}</span>}
               </div>

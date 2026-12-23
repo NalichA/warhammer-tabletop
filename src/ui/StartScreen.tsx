@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { PUZZLES } from './puzzles'
 import { openOnlineMenu } from '../multiplayer/session'
 import { FACTION_STYLE, tokenImageFor } from '../assets/manifest'
 import { FACTION_NAME } from '../game/data/datasheets'
@@ -13,7 +14,7 @@ import { LAYOUT_IDS, LAYOUT_NAME, MAP_IDS, MAPS, PATROL_LAYOUT_NAME } from '../g
 import { armyUnits, battleListProblems } from './armyUnits'
 import { ArmyBuilder } from './ArmyBuilder'
 import { LegalDialog } from './LegalDialog'
-import { LEARNING_STYLE, learningStyleOf, type LearningStyle } from './help'
+import { LEARNING_STYLE, learningStyleOf, plain, type LearningStyle } from './help'
 import { LOCALES, LOCALE_NAMES, locale, setLocale, tr, type Locale } from '../i18n/index'
 
 /** A name with the official English one beside it; English shows the name alone. */
@@ -65,7 +66,7 @@ export function LearningStylePicker() {
   return (
     <fieldset className="mt-3">
       <legend className="text-sm">{tr('Learning style')}</legend>
-      <div className="mt-1 grid gap-1 sm:grid-cols-3">
+      <div className="mt-1 grid gap-1 sm:grid-cols-2">
         {(Object.keys(LEARNING_STYLE) as LearningStyle[]).map((k) => (
           <label key={k} className={`cursor-pointer rounded border p-2 text-xs ${cur === k ? 'border-yellow-400 bg-stone-700' : 'border-stone-600'}`}>
             <input type="radio" name="learning-style" className="mr-1" checked={cur === k} onChange={() => st.setSettings(LEARNING_STYLE[k].settings)} />
@@ -85,26 +86,30 @@ function ArmyStep() {
   return (
     <>
       <h2 className="font-semibold">{tr('Your army')}</h2>
-      <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="mt-3 grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {FACTIONS.map((p) => {
           const army = armyUnits(st.settings, p)
           const faces = [...new Set(army.flatMap((u) => u.models.map((m) => m.profileId)))].slice(0, 4)
           return (
-            <button
+            <div
               key={p}
-              onClick={() => st.setSettings({ human: p })}
-              aria-pressed={human === p}
-              className={`flex flex-col items-start justify-start rounded-lg border-2 p-3 text-left ${human === p ? 'border-yellow-400' : 'border-stone-600'}`}
-              style={{ background: FACTION_STYLE[p].primary + '55' }}
+              className={`overflow-hidden rounded-xl border-2 transition-colors ${human === p ? 'border-yellow-400 shadow-lg shadow-yellow-600/20' : 'border-stone-600 hover:border-stone-500'}`}
+              style={{ background: `linear-gradient(160deg, ${FACTION_STYLE[p].primary}80, ${FACTION_STYLE[p].primary}1f)` }}
             >
-              <div className="mb-2 flex -space-x-3">
-                {faces.map((id) => (
-                  <img key={id} src={tokenImageFor(id, st.customTokens)} alt="" className="h-10 w-10 rounded-full border-2 border-stone-900" />
-                ))}
-              </div>
-              <div className="font-semibold">{FACTION_NAME[p]}</div>
-              <ArmyList faction={p} army={army} />
-            </button>
+              <button onClick={() => st.setSettings({ human: p })} aria-pressed={human === p} className="flex w-full cursor-pointer flex-col items-start p-3 text-left">
+                <div className="mb-3 flex -space-x-3">
+                  {faces.map((id) => (
+                    <img key={id} src={tokenImageFor(id, st.customTokens)} alt="" className="h-11 w-11 rounded-full border-2 border-stone-900" />
+                  ))}
+                </div>
+                <div className="font-semibold">{FACTION_NAME[p]}</div>
+                <div className="text-xs text-stone-300" aria-hidden>{fmtPoints(armyPoints(army))}</div>
+              </button>
+              <details className="border-t border-white/10 px-3 py-1.5">
+                <summary className="cursor-pointer text-xs text-stone-300">{tr('Army rosters')}</summary>
+                <ArmyList faction={p} army={army} />
+              </details>
+            </div>
           )
         })}
       </div>
@@ -240,6 +245,31 @@ const STEPS = [
   { label: () => tr('Ready to start'), body: <ReadyStep /> },
 ]
 
+/** The pairing "Quick start" would launch, drawn as a table: both armies' tokens facing each other over an objective. */
+function TablePreview() {
+  const st = useStore()
+  const side = (p: PlayerId, mirrored: boolean) => (
+    <div className={`flex flex-1 flex-col gap-3 ${mirrored ? 'items-end text-right' : 'items-start'}`}>
+      <span className="font-display text-lg uppercase" style={{ color: FACTION_STYLE[p].secondary }}>{FACTION_NAME[p]}</span>
+      {/* a deployment zone: one token per model, two ranks deep, every other one staggered */}
+      <div className={`grid flex-1 grid-flow-row-dense grid-cols-[repeat(2,3.5rem)] content-center gap-3 ${mirrored ? '[direction:rtl]' : ''}`}>
+        {armyUnits(st.settings, p).flatMap((u) => u.models).slice(0, 12).map((m, i) => (
+          <img key={m.id} src={tokenImageFor(m.profileId, st.customTokens)} alt="" className={`h-14 w-14 rounded-full ${i % 2 ? 'translate-y-6' : ''}`} />
+        ))}
+      </div>
+    </div>
+  )
+  return (
+    <div className="table-grid relative hidden min-h-[30rem] gap-4 border border-stone-600 p-5 lg:flex" aria-hidden>
+      <div className="absolute top-1/2 left-1/2 grid h-44 w-44 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-dashed border-yellow-500/50">
+        <div className="h-9 w-9 rounded-full border-2 border-yellow-500" />
+      </div>
+      {side(st.settings.human, false)}
+      {side(st.settings.opponent, true)}
+    </div>
+  )
+}
+
 /** The main menu: a short home, then "New battle" walks through army → scenario → rosters → start. */
 export function StartScreen() {
   const st = useStore()
@@ -249,62 +279,88 @@ export function StartScreen() {
   const manual = deserialize(readStorage(MANUAL_KEY))
   const listIssues = battleListProblems(st.settings)
   const last = step === STEPS.length - 1
+  const canContinue = auto.ok && !auto.file.state.winner
   return (
-    <div className="min-h-full bg-stone-900 p-4 text-stone-100">
-      <div className="mx-auto max-w-5xl rounded-lg border border-stone-700 bg-stone-800 p-6 shadow-xl">
-        <div className="flex items-start justify-between gap-3">
-          <h1 className="text-2xl font-bold">{tr('Tabletop Trainer')}</h1>
+    <div className="min-h-full px-4 text-stone-100">
+      <div className="mx-auto flex min-h-screen max-w-5xl flex-col py-6">
+        <header className="flex items-start justify-between gap-3">
+          <div>
+            <h1 className="font-display text-5xl leading-none uppercase sm:text-6xl">{tr('Tabletop Trainer')}</h1>
+            <p className="mt-1 max-w-xl text-sm text-stone-400">
+              {tr('A training simulator for the Warhammer 40,000 rules (11th edition). An unofficial hobby project.')}
+            </p>
+          </div>
           <label className="flex shrink-0 items-center gap-2 text-sm text-stone-400">
-            {tr('Language')}
+            <span className="sr-only sm:not-sr-only">{tr('Language')}</span>
             <select className="input !mt-0 !w-auto" value={locale} onChange={(e) => setLocale(e.target.value as Locale)}>
               {LOCALES.map((l) => <option key={l} value={l}>{LOCALE_NAMES[l]}</option>)}
             </select>
           </label>
-        </div>
-        <p className="mt-1 text-sm text-stone-400">
-          {tr('A training simulator for the Warhammer 40,000 rules (11th edition). An unofficial hobby project.')}
-        </p>
+        </header>
 
-        {step < 0 ? (
-          <div className="mx-auto mt-6 flex max-w-md flex-col gap-2">
-            {auto.ok && !auto.file.state.winner && (
-              <button className="btn btn-primary w-full" onClick={() => st.load(AUTOSAVE_KEY)}>
-                {tr('▶ Continue the battle (round {round}, {toLocaleString})', { round: auto.file.state.round, toLocaleString: new Date(auto.file.savedAt).toLocaleString(locale) })}
-              </button>
-            )}
-            <button className={`btn w-full ${auto.ok && !auto.file.state.winner ? '' : 'btn-primary'}`} onClick={() => setStep(0)}>{tr('New battle')}</button>
-            <button className="btn w-full" disabled={listIssues.length > 0} title={listIssues[0] ?? ''} onClick={() => st.newGame()}>{tr('Quick start')}</button>
-            <p className="text-xs text-stone-400">{tr('— straight into battle, units at standard positions.')}</p>
-            <button className="btn w-full" disabled={!manual.ok} onClick={() => st.load(MANUAL_KEY)} title={manual.ok ? '' : manual.reason}>{tr('Load a save')}</button>
-            <button className="btn w-full" onClick={() => openOnlineMenu()}>{tr('🌐 Play online together')}</button>
-          </div>
-        ) : (
-          <>
-            <ol className="mt-5 flex flex-wrap gap-1 text-xs" aria-label={tr('New battle')}>
-              {STEPS.map((s, i) => (
-                <li key={i}>
-                  <button className={`rounded-full border px-3 py-1 ${i === step ? 'border-yellow-400 bg-stone-700' : 'border-stone-600 text-stone-400'}`} aria-current={i === step ? 'step' : undefined} onClick={() => setStep(i)}>
-                    {i + 1}. {s.label()}
+        <main className="mt-10 flex-1">
+          {step < 0 ? (
+            <div className="grid gap-10 lg:grid-cols-[minmax(0,26rem)_1fr]">
+              <div>
+                <nav className="flex flex-col">
+                  {canContinue && (
+                    <button className="menu-row text-yellow-400" onClick={() => st.load(AUTOSAVE_KEY)}>
+                      <span className="!text-xl">{plain(tr('▶ Continue the battle (round {round}, {toLocaleString})', { round: auto.file.state.round, toLocaleString: new Date(auto.file.savedAt).toLocaleString(locale) }))}</span>
+                    </button>
+                  )}
+                  <button className="menu-row" onClick={() => setStep(0)}>
+                    <span>{tr('New battle')}</span>
                   </button>
-                </li>
-              ))}
-            </ol>
-            <div className="mt-4">{STEPS[step].body}</div>
-            {last && listIssues.length > 0 && <p className="mt-2 text-sm text-rose-300">{tr('Fix the army roster to start: {item}', { item: listIssues[0] })}</p>}
-            <div className="mt-5 flex gap-2">
-              <button className="btn" onClick={() => setStep(step - 1)}>{step === 0 ? tr('Main menu') : tr('◀ Back')}</button>
-              {last
-                ? <button className="btn btn-primary flex-1" disabled={listIssues.length > 0} title={listIssues[0] ?? ''} onClick={() => st.startDeployment()}>{tr('Start a new battle')}</button>
-                : <button className="btn btn-primary flex-1" onClick={() => setStep(step + 1)}>{tr('Next ▶')}</button>}
+                  <button className="menu-row" disabled={listIssues.length > 0} title={listIssues[0] ?? ''} onClick={() => st.newGame()}>
+                    <span>{tr('Quick start')}</span>
+                    <small aria-hidden>{plain(tr('— straight into battle, units at standard positions.'))}</small>
+                  </button>
+                  <button className="menu-row" onClick={() => openOnlineMenu()}>
+                    <span>{plain(tr('🌐 Play online together'))}</span>
+                  </button>
+                  <button className="menu-row" disabled={!manual.ok} onClick={() => st.load(MANUAL_KEY)} title={manual.ok ? '' : manual.reason}>
+                    <span>{tr('Load a save')}</span>
+                  </button>
+                </nav>
+                <h2 className="mt-10 mb-2 text-xs tracking-widest text-stone-500 uppercase">{plain(tr('🧩 Situations: Custodes against Necrons'))}</h2>
+                <ol className="list-decimal pl-5 text-sm marker:text-stone-500">
+                  {PUZZLES.map((p) => <li key={p.id}><button className="cursor-pointer py-1 text-left text-stone-300 hover:text-yellow-400" onClick={() => st.startPuzzle(p.id)}>{p.title}</button></li>)}
+                </ol>
+              </div>
+              <TablePreview />
             </div>
-            {last && <p className="mt-2 text-xs text-stone-400">{tr('First you will place your army in your zone, then round 1 begins. ')}</p>}
-          </>
-        )}
-        {st.message && <p className="mt-2 text-sm text-rose-300">{st.message.text}</p>}
-        <p className="mt-4 border-t border-stone-700 pt-2 text-[11px] text-stone-500">
+          ) : (
+            <>
+              <ol className="grid grid-cols-4 gap-2 text-xs" aria-label={tr('New battle')}>
+                {STEPS.map((s, i) => (
+                  <li key={i}>
+                    <button className={`w-full cursor-pointer border-t-4 pt-2 text-left ${i === step ? 'border-yellow-400 font-semibold' : i < step ? 'border-yellow-600/50 text-stone-300' : 'border-stone-600 text-stone-400'}`} aria-current={i === step ? 'step' : undefined} onClick={() => setStep(i)}>
+                      {i + 1}. {s.label()}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+              <div className="mt-6">{STEPS[step].body}</div>
+              {/* sticky: the next step stays one click away however long the step is */}
+              <div className="sticky bottom-0 z-[1] mt-6 border-t border-stone-700 bg-stone-900/90 py-3 backdrop-blur">
+                {last && listIssues.length > 0 && <p className="mb-2 text-sm text-rose-300">{tr('Fix the army roster to start: {item}', { item: listIssues[0] })}</p>}
+                <div className="flex gap-2">
+                  <button className="btn" onClick={() => setStep(step - 1)}>{step === 0 ? tr('Main menu') : tr('◀ Back')}</button>
+                  {last
+                    ? <button className="btn btn-primary flex-1" disabled={listIssues.length > 0} title={listIssues[0] ?? ''} onClick={() => st.startDeployment()}>{tr('Start a new battle')}</button>
+                    : <button className="btn btn-primary flex-1" onClick={() => setStep(step + 1)}>{tr('Next ▶')}</button>}
+                </div>
+                {last && <p className="mt-2 text-xs text-stone-400">{tr('First you will place your army in your zone, then round 1 begins. ')}</p>}
+              </div>
+            </>
+          )}
+          {st.message && <p className="mt-2 text-sm text-rose-300">{st.message.text}</p>}
+        </main>
+
+        <footer className="mt-8 border-t border-stone-700 pt-3 text-[11px] text-stone-500">
           {tr('Unofficial fan project, not affiliated with Games Workshop.')}{' '}
-          <button className="underline" onClick={() => setLegalOpen(true)}>{tr('About & legal')}</button>
-        </p>
+          <button className="cursor-pointer underline" onClick={() => setLegalOpen(true)}>{tr('About & legal')}</button>
+        </footer>
       </div>
       {legalOpen && <LegalDialog onClose={() => setLegalOpen(false)} />}
     </div>

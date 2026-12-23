@@ -119,17 +119,18 @@ export const UNIT_ROLE: Record<string, string> = {
   windriders: tr('Fast (14″) flying shooters (FLY): re-roll 1s when shooting, against the nearest target — re-roll any misses.'),
 }
 
-export type LearningStyle = 'guided' | 'assisted' | 'independent'
+export type LearningStyle = 'guided' | 'assisted' | 'tabletop' | 'independent'
 
-/** The three learning styles map onto the existing tutorial/explain settings. */
-export const LEARNING_STYLE: Record<LearningStyle, { label: string; hint: string; settings: { tutorial: boolean; explain: ExplainLevel } }> = {
-  guided: { label: tr('Step by step'), hint: tr('Lessons lead you through the first turn, detailed explanations.'), settings: { tutorial: true, explain: 'beginner' } },
-  assisted: { label: tr('With hints'), hint: tr('You play yourself, hints and rules — as the game goes.'), settings: { tutorial: false, explain: 'beginner' } },
-  independent: { label: tr('On your own'), hint: tr('Minimum text, rules on request.'), settings: { tutorial: false, explain: 'minimal' } },
+/** The learning styles map onto the tutorial/explain/tabletop settings. */
+export const LEARNING_STYLE: Record<LearningStyle, { label: string; hint: string; settings: { tutorial: boolean; explain: ExplainLevel; tabletop: boolean } }> = {
+  guided: { label: tr('Step by step'), hint: tr('Lessons lead you through the first turn, detailed explanations.'), settings: { tutorial: true, explain: 'beginner', tabletop: false } },
+  assisted: { label: tr('With hints'), hint: tr('You play yourself, hints and rules — as the game goes.'), settings: { tutorial: false, explain: 'beginner', tabletop: false } },
+  tabletop: { label: tr('As at the table'), hint: tr('Hints show where you can go and why. Before each attack and charge you name the rolls yourself; a mistake is explained by the teacher. “💡” on the board turns the hints off for a pure exam.'), settings: { tutorial: false, explain: 'beginner', tabletop: true } },
+  independent: { label: tr('On your own'), hint: tr('Minimum text, rules on request.'), settings: { tutorial: false, explain: 'minimal', tabletop: false } },
 }
 
-export const learningStyleOf = (s: { tutorial: boolean; explain: ExplainLevel }): LearningStyle =>
-  s.tutorial ? 'guided' : s.explain === 'minimal' ? 'independent' : 'assisted'
+export const learningStyleOf = (s: { tutorial: boolean; explain: ExplainLevel; tabletop?: boolean }): LearningStyle =>
+  s.tutorial ? 'guided' : s.tabletop ? 'tabletop' : s.explain === 'minimal' ? 'independent' : 'assisted'
 
 export interface LessonUi {
   selectedUnitId: string | null
@@ -209,3 +210,10 @@ export const LESSONS: Lesson[] = [
 
 const LEVEL_RANK: Record<ExplainLevel, number> = { minimal: 0, standard: 1, beginner: 2 }
 export const showAt = (entry: ExplainLevel, setting: ExplainLevel) => LEVEL_RANK[entry] <= LEVEL_RANK[setting]
+
+/** A catalog string without its leading emoji or dash, for places where the layout already says what it is. */
+export const plain = (s: string) => s.replace(/^[^\p{L}\p{N}“«„"+−]+/u, '')
+
+/** Dice texts as shown: the engine writes the Damage characteristic as "D" + value, which doubles the D of a random one
+ * ("DD6+2"). Fixed here and not in the engine, because the texts are part of the saved state and its recorded hashes. */
+export const diceText = (s: string) => s.replace(/\bDD(?=\d)/g, 'D')

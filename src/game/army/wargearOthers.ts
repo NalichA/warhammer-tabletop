@@ -268,4 +268,10 @@ export const OTHER_WARGEAR: Record<string, WargearSpec> = {
   waveSerpent: vehicle('waveSerpent', tr('Wave Serpent')),
   firePrism: vehicle('firePrism', tr('Fire Prism')),
   tyrannofex: vehicle('tyrannofex', tr('Tyrannofex')),
+  // ---- Adeptus Custodes
+  shieldCaptain: single(
+    opt('shieldCaptain', tr('Pyrithite spear and Praesidium Shield')),
+    opt('shieldCaptainBlade', tr('Eternity-pattern paragon blade and Praesidium Shield')),
+  ),
+  venatari: { base: opt('venatari', tr('Kinetic destroyer and tarsus buckler')), groups: [{ id: 'lance', label: tr('Verutum lance (instead of the kinetic destroyer)'), variants: [opt('venatariLance', tr('Verutum lance'))], max: any }] },
 }

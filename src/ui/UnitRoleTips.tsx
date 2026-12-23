@@ -1,6 +1,7 @@
 import { unitAdvice } from '../game/unitAdvice'
 import type { UnitState } from '../game/types'
 import { useStore } from '../store'
+import { plain } from './help'
 import { tr } from '../i18n/index'
 
 /** «How to play this unit»: its role, what to do with it, what it hits hardest and fears, and, in a battle, which
@@ -12,10 +13,10 @@ export function UnitRoleTips({ u }: { u: UnitState }) {
   const a = unitAdvice(u, game ?? undefined)
   const mine = u.owner === human
   return (
-    <details className="mt-2 rounded border border-sky-800 bg-sky-950/30 p-1.5" open={beginner} aria-label={tr('How to play this unit')}>
-      <summary className="cursor-pointer font-semibold text-sky-200">🧭 {mine ? tr('How to play') : tr('What to expect from it')}: {a.title}</summary>
+    <details className="sect" open={beginner} aria-label={tr('How to play this unit')}>
+      <summary className="sect-title">{mine ? tr('How to play') : tr('What to expect from it')}: {plain(a.title)}</summary>
       {mine && (
-        <ul className="mt-1 list-disc pl-4 text-[11px] text-stone-200">
+        <ul className="flex flex-col gap-1.5 text-xs text-stone-200">
           {a.tips.map((t) => <li key={t}>{t}</li>)}
         </ul>
       )}

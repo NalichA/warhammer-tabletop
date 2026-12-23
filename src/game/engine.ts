@@ -873,6 +873,7 @@ export function validate(s: GameState, cmd: Command): Validation {
       if (!target || !engagedUnits(s, unit).some((e) => e.id === target.id)) return fail(tr('The target must be in engagement range of the unit.'))
       if (cmd.finestHour && !hasAbility(unit, 'finestHour')) return fail(tr('This unit does not have the “Finest Hour” ability.'))
       if (cmd.finestHour && unit.finestHourUsed) return fail(tr('“Finest Hour” has already been used in this battle (once per battle).'))
+      if (cmd.mastery !== undefined && cmd.mastery !== 'lethal' && cmd.mastery !== 'sustained') return fail(tr('The command is damaged or invalid.'))
       return OK
     }
   }
@@ -1599,7 +1600,7 @@ export function apply(state: GameState, cmd: Command, r: Roller): GameState {
     case 'rerollAdvance': {
       const u = findUnit(s, cmd.unitId)!
       const prev = u.advanceRoll
-      const v2 = r.d6() + (leadingAbility(u, 'daemonkin') ? 1 : 0)
+      const v2 = r.d6({ kind: 'advance', reroll: cmd.type === 'rerollAdvance', need: 'D6' }) + (leadingAbility(u, 'daemonkin') ? 1 : 0)
       u.advanceRoll = v2
       if (cmd.type === 'rerollAdvance') u.advanceRerolled = true
       pushDice(s, tr('Advance: {name}', { name: u.name }), [{ label: 'D6', target: '—', dice: [{ value: v2, success: true, rerolledFrom: prev ?? undefined }], note: prev ? tr('Re-roll ({value}): was {prev}', { value: hasAbility(u, 'waaagh') ? 'Waaagh!' : hasAbility(u, 'swiftOnslaught') ? 'Swift Onslaught' : 'Superlative Strategist', prev }) : undefined }],
@@ -1653,14 +1654,14 @@ export function apply(state: GameState, cmd: Command, r: Roller): GameState {
     case 'declareCharge': {
       const u = findUnit(s, cmd.unitId)!
       u.chargeDeclared = true
-      let dice = rollMany(r, 2)
+      let dice = rollMany(r, 2, { kind: 'charge', need: '2D6' })
       const daemonkin = leadingAbility(u, 'daemonkin') ? 1 : 0
       let roll = Math.max(0, dice[0] + dice[1] + daemonkin - (u.disrupted ? DISRUPTION : 0))
       let targets = chargeTargetsFor(s, u, roll)
       // Swift Onslaught (Blade Champion): a failed charge roll is re-rolled
       if (!targets.length && hasAbility(u, 'swiftOnslaught')) {
         const prev = dice
-        dice = rollMany(r, 2)
+        dice = rollMany(r, 2, { kind: 'charge', reroll: true, need: '2D6' })
         roll = Math.max(0, dice[0] + dice[1] + daemonkin - (u.disrupted ? DISRUPTION : 0))
         targets = chargeTargetsFor(s, u, roll)
         addLog(s, tr('{name}: Swift Onslaught — the failed charge roll ({value}") is re-rolled: {roll}".', { name: u.name, value: prev[0] + prev[1], roll }), 'standard')
@@ -1719,7 +1720,9 @@ function resolveFight(s: GameState, cmd: Extract<Command, { type: 'fight' }>, r:
     u.finestHourUsed = true
     u.finestHour = true
   }
+  if (cmd.mastery) u.mastery = cmd.mastery
   const groups = meleePlan(s, u, t)
+  delete u.mastery
   delete u.finestHour
   addLog(s, tr('{name} fights unit “{name2}”{value}.', { name: u.name, name2: t.name, value: cmd.finestHour ? tr(' — “Finest Hour”: +3 attacks, Devastating Wounds') : '' }), 'minimal')
   for (const g of groups) {
@@ -1826,7 +1829,7 @@ function runAttack(s: GameState, cmd: PendingReroll['cmd'], r: Roller, prefix: n
   const possible = sidesOf(s).some((p) => s.players[p].cp >= STRATAGEMS.commandReroll.cost && !usedThisPhase(s, p, 'commandReroll'))
   if (!possible && !prefix.length) return attackBody(s, cmd, r)
   const dice: number[] = []
-  const roller: Roller = { d6: () => { const v = dice.length < prefix.length ? prefix[dice.length] : r.d6(); dice.push(v); return v }, state: () => r.state() }
+  const roller: Roller = { d6: (h) => { const v = dice.length < prefix.length ? prefix[dice.length] : r.d6(h); dice.push(v); return v }, state: () => r.state() }
   const trial = structuredClone(s)
   const attacker = findUnit(trial, cmd.unitId)!
   const target = findUnit(trial, cmd.targetId)!

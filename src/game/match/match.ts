@@ -69,11 +69,12 @@ function shapeProblem(env: unknown): string | null {
 /** d6 values are recorded on the way through; `state()` passes straight to the inner roller. */
 function recordingRoller(inner: Roller) {
   const rolls: number[] = []
-  const roller: Roller = { d6: () => { const v = inner.d6(); rolls.push(v); return v }, state: () => inner.state() }
+  const roller: Roller = { d6: (h) => { const v = inner.d6(h); rolls.push(v); return v }, state: () => inner.state() }
   return { roller, rolls }
 }
 
-export function submit(m: MatchState, env: CommandEnvelope): SubmitResult {
+/** `roller`: dice other than the match's own (the player's physical dice in tabletop mode); absent = the seeded ones. */
+export function submit(m: MatchState, env: CommandEnvelope, roller?: Roller): SubmitResult {
   const bad = shapeProblem(env)
   if (bad) return reject('malformed', bad)
   if (env.gameId !== m.gameId) return reject('wrong-game', tr('The command belongs to another game.'))
@@ -89,7 +90,7 @@ export function submit(m: MatchState, env: CommandEnvelope): SubmitResult {
 
   // Commands may be hostile (e.g. `move` without `positions`): validate/apply can throw -> rejection, never a crash.
   let next: GameState
-  const dice = recordingRoller(seededRoller(m.state.rng))
+  const dice = recordingRoller(roller ?? seededRoller(m.state.rng))
   try {
     const v = validate(m.state, env.command)
     if (!v.ok) return reject('illegal', v.reason)
