@@ -51,7 +51,11 @@ M / T / Sv / W / Ld / OC / invulnerable save; every infantry model stands on a 4
 | Contemptor-Achillus Dreadnought | 9″ 10 2+ 12 5+ 3 5+ | dreadspear: 18″ 2 shots S10 AP−3 D3+2; in melee 5 attacks S12 AP−3 D3+3 **Lance**; 2 Lastrum storm bolters | Unyielding Ancient, Damaged 1–4, Deadly Demise D3 |
 | Contemptor-Galatus Dreadnought | 9″ 10 2+ 12 5+ 3 4+ | warblade: 12″ Torrent 4 shots S6 AP−1 D2 Blast 2 Twin-linked; in melee 8 attacks S10 AP−2 D3 Cleave 1, Sustained Hits 1 against non-MONSTER/VEHICLE | Unyielding Ancient, Damaged 1–4, Deadly Demise D3 |
 
-Not taken (optional wargear): the Vexilla (+1 OC), the Shield-Captain's other weapons, the Achillus's other gun arms, the Allarus's axes.
+Wargear options in the army builder:
+- Shield-Captain: pyrithite spear (default) or **Eternity-pattern paragon blade** (melee 6 attacks S10 AP−3 D3 Precision; no gun);
+- Venatari: kinetic destroyers (default) or **verutum lances** (18″ 1 shot S10 AP−2 D3 Assault; melee 5 attacks S7 AP−2 D2 Lance, Precision). Strike from the Skies re-rolls only a unit with kinetic destroyers (the builder lets a unit mix both weapons, a real list cannot); Swift Ruin (the lance Venatari's cheaper Rapid Ingress) is not implemented.
+
+Not taken: the Vexilla (+1 OC), the Shield-Captain's other weapons, the Achillus's other gun arms, the Allarus's axes.
 
 New weapon keywords in the engine (every army can use them): **Melta X** (+X Damage within half range; such models form their own group in `shootPlan`), **Lance** (+1 to wound after a charge), and Sustained Hits that work only against non-MONSTER/VEHICLE targets (`sustainedNonMV`).
 

@@ -93,6 +93,10 @@ const list: Weapon[] = [
   w('sunpistol', tr('Sunpistol'), ranged(12, 2, 3, 4, 0, 1, { assault: true, lethalHits: true, closeQuarters: true })),
   w('hawkPowerSword', tr('Power Sword'), melee(5, 3, 4, -2, 1)),
   w('dScythe', tr('D-scythe|alt'), ranged(12, 0, null, 7, -3, 1, { torrent: true }, { randomA: 'D6' })),
+  // ---- Adeptus Custodes
+  w('eternityParagonBlade', tr('Eternity-pattern Paragon Blade'), melee(6, 2, 10, -3, 3, { precision: true })),
+  w('verutumLanceShot', tr('Verutum Lance|ranged'), ranged(18, 1, 2, 10, -2, 3, { assault: true })),
+  w('verutumLance', tr('Verutum Lance'), melee(5, 2, 7, -2, 2, { lance: true, precision: true })),
 ]
 
 export const WARGEAR_WEAPONS: Record<string, Weapon> = Object.fromEntries(list.map((x) => [x.id, x]))
@@ -200,6 +204,8 @@ export const WARGEAR_VARIANTS: Variant[] = [
   v('hawkExarchSunpistol', 'hawkExarch', tr('Exarch with sunpistol and sword'), ['sunpistol', 'hawkPowerSword']),
   v('hawkExarchScatter', 'hawkExarch', tr('Exarch with scatter laser'), ['scatterLaser', 'hawkCcw']),
   v('wraithguardScythe', 'wraithguard', tr('Wraithguard with D-scythe'), ['dScythe', 'wraithguardCcw']),
+  v('shieldCaptainBlade', 'shieldCaptain', tr('Shield-Captain with paragon blade'), ['eternityParagonBlade']),
+  v('venatariLance', 'venatari', tr('Venatari with verutum lance'), ['verutumLanceShot', 'verutumLance']),
 ]
 
 /** Token / art of each variant: the profile it is built from. */

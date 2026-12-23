@@ -83,7 +83,7 @@ export function custodesShooting(s: GameState, unit: UnitState, target: UnitStat
     g.notes.push(any ? tr('Salvus: penalties ignored') : tr('Salvus: no penalties to ignore'))
   }
   if (hasBuff(unit, 'primeTarget')) { g.ctx.rerollOne = true; g.notes.push(tr('Prime Target: re-roll one hit and one wound')) }
-  if (hasAbility(unit, 'strikeFromSkies') && unit.setUpThisTurn && s.activePlayer === unit.owner) { g.ctx.rerollHits = 'all'; g.notes.push(tr('Strike from the Skies: re-roll hits')) }
+  if (hasAbility(unit, 'strikeFromSkies') && alive(unit).some((m) => profileOf(m).weapons.includes('kineticDestroyer')) && unit.setUpThisTurn && s.activePlayer === unit.owner) { g.ctx.rerollHits = 'all'; g.notes.push(tr('Strike from the Skies: re-roll hits')) }
 }
 
 /** Melee modifiers of Custodes abilities, ka'tahs and the Martial Mastery detachment rule. */
@@ -108,8 +108,9 @@ export function custodesMelee(s: GameState, unit: UnitState, target: UnitState, 
   // Martial Mastery (Guardians of the Throne): Lethal Hits when the weapon wounds only on 5+/6+, else Sustained Hits 1
   if (custodes(unit) && detachment(s, unit)) {
     const need = woundTarget(p.s, attackToughness(target)) - (ctx.woundMod ?? 0)
-    if (need >= 5 && !ctx.lethalHits) { ctx.lethalHits = true; notes.push(tr('Martial Mastery: Lethal Hits')) }
-    else if (need < 5 && !p.keywords.sustainedHits) { p = { ...p, keywords: { ...p.keywords, sustainedHits: 1 } }; notes.push(tr('Martial Mastery: Sustained Hits 1')) }
+    const lethal = unit.mastery ? unit.mastery === 'lethal' : need >= 5
+    if (lethal && !ctx.lethalHits) { ctx.lethalHits = true; notes.push(tr('Martial Mastery: Lethal Hits')) }
+    else if (!lethal && !p.keywords.sustainedHits) { p = { ...p, keywords: { ...p.keywords, sustainedHits: 1 } }; notes.push(tr('Martial Mastery: Sustained Hits 1')) }
   }
   return { profile: p, ctx, notes }
 }

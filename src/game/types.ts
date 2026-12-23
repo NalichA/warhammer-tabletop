@@ -369,6 +369,8 @@ export interface UnitState {
   finestHourUsed?: boolean
   /** Finest Hour is on for the fight this unit is resolving right now */
   finestHour?: boolean
+  /** Martial Mastery picked by the player for this fight (transient, like finestHour); absent = the game picks */
+  mastery?: 'lethal' | 'sustained'
   /** Driven from Cover: this unit gets no cover against ranged attacks of this army until the end of the turn */
   drivenFromCover?: PlayerId
   /** Disruption Bombardment (Barbgaunts): −2″ Move, −2 to Advance and Charge rolls until the end of its owner's next turn */
@@ -744,7 +746,7 @@ export type Command =
   | { type: 'declareCharge'; unitId: string }
   | { type: 'chargeMove'; unitId: string; targetIds: string[] }
   | { type: 'skipCharge'; unitId: string }
-  | { type: 'fight'; unitId: string; targetId: string; finestHour?: boolean }
+  | { type: 'fight'; unitId: string; targetId: string; finestHour?: boolean; mastery?: 'lethal' | 'sustained' }
   | { type: 'callWaaagh' }
   | { type: 'callShadow' }
   | { type: 'guide'; unitId: string; targetId: string }

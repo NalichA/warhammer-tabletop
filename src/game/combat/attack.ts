@@ -1,4 +1,4 @@
-import { avgDie, fmtRandom, rollDie, type Roller } from '../dice/dice'
+import { avgDie, fmtRandom, rollDie, type DieHint, type Roller } from '../dice/dice'
 import { addLog, alive, attackToughness, datasheetOf, isDestroyed, profileOf, unitKeywords } from '../gameState'
 import type { AttackStep, DieRoll, GameState, ModelState, UnitState, WeaponProfile } from '../types'
 import { tr } from '../../i18n/index'
@@ -206,8 +206,8 @@ export function resolveGroup(
   let attacks = group.attacks
   if (p.randomA && group.randomAttacks) {
     const rolls: DieRoll[] = Array.from({ length: group.randomAttacks }, () => {
-      const v = rollDie(roller, p.randomA!)
-      const again = offer('attacks', v, 'attacker', (avgDie(p.randomA) - v) * perAttack(), () => rollDie(roller, p.randomA!))
+      const v = rollDie(roller, p.randomA!, { kind: 'attacks', need: p.randomA })
+      const again = offer('attacks', v, 'attacker', (avgDie(p.randomA) - v) * perAttack(), () => rollDie(roller, p.randomA!, { kind: 'attacks', reroll: true, need: p.randomA }))
       return again === null ? { value: v, success: true } : { value: again, success: true, rerolledFrom: v }
     })
     attacks += rolls.reduce((a, b) => a + b.value, 0)
@@ -226,22 +226,24 @@ export function resolveGroup(
   } else {
     const dice: DieRoll[] = []
     const before = commandRerolls.length
+    const hitDie: DieHint = { kind: 'hit', need: `${skill}+` }
+    const hitAgain: DieHint = { ...hitDie, reroll: true }
     for (let i = 0; i < attacks; i++) {
-      let v = roller.d6()
+      let v = roller.d6(hitDie)
       let from: number | undefined
       if ((ctx.rerollHits === 'ones' && v === 1) || (ctx.rerollHits === 'all' && !passes(v))) {
         from = v
-        v = roller.d6()
+        v = roller.d6(hitAgain)
         rerolls++
       }
       if (from === undefined && !passes(v) && ctx.rerollOne && !oneHitRerolled) {
         oneHitRerolled = true
         from = v
-        v = roller.d6()
+        v = roller.d6(hitAgain)
         rerolls++
       }
       if (from === undefined && !passes(v)) {
-        const again = offer('hit', v, 'attacker', chance(passes) * perHit(), () => roller.d6())
+        const again = offer('hit', v, 'attacker', chance(passes) * perHit(), () => roller.d6(hitAgain))
         if (again !== null) { from = v; v = again }
       }
       const crit = v >= critOn
@@ -277,22 +279,24 @@ export function resolveGroup(
   let devWounds = 0
   let woundRerolls = 0
   const wdice: DieRoll[] = []
+  const woundDie: DieHint = { kind: 'wound', need: `${Math.min(6, Math.max(2, wt - wmod))}+` }
+  const woundAgain: DieHint = { ...woundDie, reroll: true }
   for (let i = 0; i < hits; i++) {
-    let v = roller.d6()
+    let v = roller.d6(woundDie)
     let from: number | undefined
     if (!wins(v) && (p.keywords.twinLinked || ctx.rerollWounds === 'all' || (ctx.rerollWounds === 'ones' && v === 1))) {
       from = v
-      v = roller.d6()
+      v = roller.d6(woundAgain)
       woundRerolls++
     }
     if (from === undefined && !wins(v) && ctx.rerollOne && !oneWoundRerolled) {
       oneWoundRerolled = true
       from = v
-      v = roller.d6()
+      v = roller.d6(woundAgain)
       woundRerolls++
     }
     if (from === undefined && !wins(v)) {
-      const again = offer('wound', v, 'attacker', chance(wins) * perWound(), () => roller.d6())
+      const again = offer('wound', v, 'attacker', chance(wins) * perWound(), () => roller.d6(woundAgain))
       if (again !== null) { from = v; v = again }
     }
     const crit = v === 6 || v >= anti
@@ -334,7 +338,7 @@ export function resolveGroup(
     fnpShown = fnpShown === undefined ? fnp : Math.min(fnpShown, fnp)
     let left = n
     for (let k = 0; k < n; k++) {
-      const v = roller.d6()
+      const v = roller.d6({ kind: 'fnp', need: `${fnp}+` })
       const ok = v >= fnp
       fdice.push({ value: v, success: ok })
       if (ok) left--
@@ -345,10 +349,10 @@ export function resolveGroup(
     const m = pickModelForDamage(target, ctx.precision || (!!ctx.critPrecision && i < critWounds))!
     const st = saveTarget(m, p.ap, invulnFor(ctx, m))
     saveNote = tr('Save {kind}: Sv {sv}+{value} → {need}+', { kind: st.kind, sv: profileOf(m).sv, value: p.ap ? `, AP ${p.ap}` : '', need: st.need })
-    let v = roller.d6()
+    let v = roller.d6({ kind: 'save', need: `${st.need}+` })
     let from: number | undefined
     if (v === 1 || v < st.need) {
-      const again = offer('save', v, 'defender', saveChance(m) * Math.min(avgDmg(m), m.wounds), () => roller.d6())
+      const again = offer('save', v, 'defender', saveChance(m) * Math.min(avgDmg(m), m.wounds), () => roller.d6({ kind: 'save', reroll: true, need: `${st.need}+` }))
       if (again !== null) { from = v; v = again; saveRerolled = true }
     }
     const saved = v !== 1 && v >= st.need
@@ -358,12 +362,12 @@ export function resolveGroup(
       const before = m.wounds
       let dmg = p.d
       if (p.randomD) {
-        let v = rollDie(roller, p.randomD)
+        let v = rollDie(roller, p.randomD, { kind: 'damage', need: p.randomD })
         const flat = p.d + damageModFor(ctx, m)
         const dealt = (x: number) => Math.min(m.wounds, Math.max(1, flat + x))
         const faces = p.randomD === 'D3' ? [1, 1, 2, 2, 3, 3] : [1, 2, 3, 4, 5, 6]
         const gain = faces.reduce((a, x) => a + dealt(x), 0) / 6 - dealt(v)
-        const again = offer('damage', v, 'attacker', gain, () => rollDie(roller, p.randomD!))
+        const again = offer('damage', v, 'attacker', gain, () => rollDie(roller, p.randomD!, { kind: 'damage', reroll: true, need: p.randomD }))
         ddice.push(again === null ? { value: v, success: true } : { value: again, success: true, rerolledFrom: v })
         if (again !== null) v = again
         dmg += v
@@ -379,7 +383,7 @@ export function resolveGroup(
   for (let i = 0; i < devWounds && !isDestroyed(target); i++) {
     let mw = p.d
     if (p.randomD) {
-      const v = rollDie(roller, p.randomD)
+      const v = rollDie(roller, p.randomD, { kind: 'damage', need: p.randomD })
       ddice.push({ value: v, success: true })
       mw += v
     }

@@ -1,7 +1,7 @@
 import { FACTION_NAME } from '../game/data/datasheets'
-import { actor, hyperPending, moveAllowance, moveCommand, PHASE_NAME, stratagemActions, validate, type MoveOptions } from '../game/engine'
+import { actor, hyperPending, moveAllowance, moveCommand, PHASE_NAME, stratagemActions, unitActions, validate, type MoveOptions } from '../game/engine'
 import { STRATAGEMS } from '../game/rules/stratagems'
-import { alive, enemiesOf, findUnit, fmt, isDestroyed, unitsOf } from '../game/gameState'
+import { alive, enemiesOf, findUnit, fmt, isDestroyed, isEngaged, unitsOf } from '../game/gameState'
 import { deploymentIssues, deploymentProblem } from '../game/rules/deployment'
 import { dist } from '../game/geometry/geometry'
 import type { Command, GameState, Phase, PlayerId, UnitState, Vec } from '../game/types'
@@ -120,10 +120,38 @@ export function deploymentHint(s: GameState, human: PlayerId, ui: { selectedUnit
 
 export const PHASE_SHORT: Record<Phase, string> = { command: tr('Command|phase'), movement: tr('Movement|phase'), shooting: tr('Shooting'), charge: tr('Charge|phase'), fight: tr('Fight|phase') }
 
-export function nextPhaseLabel(s: GameState): string {
-  const i = PHASES.indexOf(s.phase)
-  if (i === PHASES.length - 1) return tr('End turn')
-  return tr('Next: {item}', { item: PHASE_SHORT[PHASES[i + 1]] })
+/** Nothing at all for the active player to do in `phase` (one of shooting, charge, fight), judged from the board as it is now. */
+function idlePhase(s: GameState, phase: Phase): boolean {
+  if (phase === 'command' || phase === 'movement') return false
+  // a fight is set up on entering the phase, so before that it is read off the board
+  if (phase === 'fight' && s.phase !== 'fight') return !unitsOf(s, s.activePlayer).some((u) => !isDestroyed(u) && isEngaged(s, u))
+  const at = phase === s.phase ? s : { ...s, phase }
+  return !unitsOf(at, at.activePlayer).some((u) => canActNow(at, u) || unitActions(at, u.id).some((a) => a.ok) || stratagemActions(at, u.id).length > 0)
+}
+
+/** Skip the empty phases? Not at the tabletop level (it would tell the player that no charge is possible) and not online
+ * (there every phase end is confirmed by the host). */
+export const skipsIdle = (ui: { settings?: { tabletop?: boolean }; shared?: object | null }) => !!ui.settings && !ui.settings.tabletop && !ui.shared
+
+const nextCache = new WeakMap<GameState, Phase | 'end'>()
+/** The next phase the player can do something in; null = the turn ends. `skip` = pass over the empty ones. */
+export function nextPhase(s: GameState, skip = false): Phase | null {
+  let i = PHASES.indexOf(s.phase) + 1
+  if (!skip) return PHASES[i] ?? null
+  const known = nextCache.get(s)
+  if (known) return known === 'end' ? null : known
+  while (i < PHASES.length && idlePhase(s, PHASES[i])) i++
+  nextCache.set(s, PHASES[i] ?? 'end')
+  return PHASES[i] ?? null
+}
+
+/** After an "end phase": may the phase just entered be ended too, because the player has nothing to do in it? */
+export const canPassPhase = (s: GameState, human: PlayerId) =>
+  !s.winner && s.activePlayer === human && actor(s) === human && !s.reaction && !s.pendingReroll && !s.pendingCharge && idlePhase(s, s.phase) && ok(s, { type: 'endPhase' })
+
+export function nextPhaseLabel(s: GameState, skip = false): string {
+  const next = nextPhase(s, skip)
+  return next ? tr('Next: {item}', { item: PHASE_SHORT[next] }) : tr('End turn')
 }
 
 export interface Hint {
@@ -134,7 +162,7 @@ export interface Hint {
 export function nextStepHint(
   s: GameState,
   human: PlayerId,
-  ui: { selectedUnitId: string | null; draft: Record<string, Vec>; measuring: boolean; aimTargetId?: string | null; groupDrag?: boolean; aimFirst?: boolean; moveOptions?: MoveOptions; shared?: object | null },
+  ui: { selectedUnitId: string | null; draft: Record<string, Vec>; measuring: boolean; aimTargetId?: string | null; groupDrag?: boolean; aimFirst?: boolean; moveOptions?: MoveOptions; shared?: object | null; settings?: { tabletop?: boolean } },
 ): Hint {
   if (s.winner) return { text: s.winner === 'draw' ? tr('The battle is over: a draw.') : tr('The battle is over: victory — {item}.', { item: FACTION_NAME[s.winner] }), tone: 'info' }
   if (hyperPending(s))
@@ -163,17 +191,17 @@ export function nextStepHint(
   const sel = ui.selectedUnitId ? findUnit(s, ui.selectedUnitId) : undefined
   const mine = sel && sel.owner === human && !isDestroyed(sel) ? sel : undefined
   const ready = actionableUnits(s, human)
-  const done = { text: tr('There is nothing more to do in this phase. Press “{nextPhaseLabel}”.', { nextPhaseLabel: nextPhaseLabel(s) }), tone: 'action' as const }
+  const done = { text: tr('There is nothing more to do in this phase. Press “{nextPhaseLabel}”.', { nextPhaseLabel: nextPhaseLabel(s, skipsIdle(ui)) }), tone: 'action' as const }
 
   switch (s.phase) {
     case 'command':
-      return { text: tr('Command phase: Command Points received.{value}{value2}{value3} Press “{nextPhaseLabel}”.', { value: human === 'orks' && !s.players.orks.waaaghUsed ? tr(' You can call WAAAGH!') : '', value2: s.players[human].shadowUsed === false ? tr(' You can use “Shadow in the Warp” (once per battle).') : '', value3: s.players[human].imperative === null ? tr(' Choose an Imperative (Protector or Conqueror) — it is an army rule.') : '', nextPhaseLabel: nextPhaseLabel(s) }), tone: 'action' }
+      return { text: tr('Command phase: Command Points received.{value}{value2}{value3} Press “{nextPhaseLabel}”.', { value: human === 'orks' && !s.players.orks.waaaghUsed ? tr(' You can call WAAAGH!') : '', value2: s.players[human].shadowUsed === false ? tr(' You can use “Shadow in the Warp” (once per battle).') : '', value3: s.players[human].imperative === null ? tr(' Choose an Imperative (Protector or Conqueror) — it is an army rule.') : '', nextPhaseLabel: nextPhaseLabel(s, skipsIdle(ui)) }), tone: 'action' }
     case 'movement': {
       if (mine && mine.move !== 'none') {
         const after = mine.move === 'advance' ? tr(' After an Advance it cannot charge and shoots only with Assault weapons.') : mine.move === 'fallBack' ? tr(' After falling back it neither shoots nor charges this turn.') : ''
         return { text: tr('“{name}” has already moved.{after} {value} or go on to shooting.', { name: mine.name, after, value: ready.length ? tr('You can move another unit (green frame)') : tr('There are no other units to move') }), tone: 'action' }
       }
-      if (!mine) return ready.length ? { text: tr('Pick a unit with a green frame — it can still move. Moving is optional: you can press “{nextPhaseLabel}” right away.', { nextPhaseLabel: nextPhaseLabel(s) }), tone: 'action' } : done
+      if (!mine) return ready.length ? { text: tr('Pick a unit with a green frame — it can still move. Moving is optional: you can press “{nextPhaseLabel}” right away.', { nextPhaseLabel: nextPhaseLabel(s, skipsIdle(ui)) }), tone: 'action' } : done
       const mo = ui.moveOptions ?? { fly: false, swift: false }
       const allow = moveAllowance(s, mine, mo)
       if (Object.keys(ui.draft).length === 0)

@@ -4,7 +4,7 @@ import { Circle, Ellipse, Group, Image as KImage, Layer, Line, Rect, Shape, Stag
 import { BOARD_STYLE, FACTION_LINE, FACTION_STYLE, TERRAIN_STYLE, TOKENS, tokenImageFor } from '../assets/manifest'
 import { artFor, useUnitArt } from '../assets/unitArt'
 import { boxOf, fitBox, treeSpots, withBox, type Box } from '../game/terrainLayout'
-import { actor, moveAllowance, moveCommand, moveModeFor, shootPlan, validate } from '../game/engine'
+import { actor, moveAllowance, moveCommand, moveModeFor, PHASE_NAME, shootPlan, validate } from '../game/engine'
 import { baseRadius, dist, edgeDistance, withinRange } from '../game/geometry/geometry'
 import { alive, CHARGE_RANGE, findUnit, fmt, hasAbility, isFlyer, leadingAbility, modelDatasheetId, modelDistance, OBJECTIVE_MARKER_MM, OBJECTIVE_RANGE, profileOf, radiusOf, sidesOf, weaponsOf } from '../game/gameState'
 import type { Command, GameState, ModelState, Terrain, UnitState, Vec } from '../game/types'
@@ -14,7 +14,10 @@ import { objectiveStakes } from '../game/missionAdvice'
 import { passengersOf } from '../game/rules/transports'
 import { clampToRadius, fitBoard, screenToWorld, worldToScreen, zoomAt, type Viewport } from '../view/transform'
 import { canvasRatio, liftOf, stageBox, TILT_FIT, TOKEN_LIFT, tiltCss, tiltPoint, untiltPoint } from '../view/tilt'
-import { actedThisPhase, canActNow, deploymentHint, endPhaseWarning, nextPhaseLabel, nextStepHint, targetCommand } from './guidance'
+import { actedThisPhase, canActNow, canPassPhase, deploymentHint, endPhaseWarning, nextPhaseLabel, nextStepHint, PHASE_SHORT, skipsIdle, targetCommand } from './guidance'
+import { plain } from './help'
+import { DEPLOY_PRESETS, recommendedPreset, type DeployPresetId } from '../game/army/deployPresets'
+import { PHASES } from '../game/types'
 import { deploymentProblem, deploymentZone } from '../game/rules/deployment'
 import { movePreview, type MovePreview } from '../game/movePreview'
 import { adviceLine, adviceWarnings, shotAdvice } from '../game/shotAdvice'
@@ -23,6 +26,8 @@ import { tr } from '../i18n/index'
 import { casualties, moveSeconds, reducedMotion, type Casualty } from '../view/animation'
 import { dragZoneNotes, vengeanceLinks, withDraft, zoneBadges, zoneShapes, type ZoneShape, type ZoneTone } from '../view/zones'
 import { zonesOf } from '../game/rules/zones'
+import { DicePanel, ExamPanel, PhaseChecklist, PuzzleCard, TeacherCard } from './Exam'
+import { hintsOn, useAids } from './aids'
 
 /** Colours of ability zones: a bonus, a penalty, an explosion. */
 const ZONE_COLOR: Record<ZoneTone, string> = { help: '#2dd4bf', harm: '#f43f5e', explosion: '#fb923c' }
@@ -31,6 +36,7 @@ const flat = (pts: Vec[]) => pts.flatMap((p) => [p.x, p.y])
 
 /** The 2.5D terrain is WebGL (three.js): a separate chunk, fetched only when the tilted view is first switched on. */
 const TerrainGL = lazy(() => import('./TerrainGL'))
+const EyeView = lazy(() => import('./EyeView'))
 
 /** True once the tilt has been on for the length of its CSS transition: the WebGL terrain uses the final angle, so it
  * must not appear while the board is still turning. Turning the tilt off drops it at once. */
@@ -150,6 +156,14 @@ export function Board() {
   const zoomBy = (f: number) => setVp(zoomAt(view, { x: sw / 2, y: sh / 2 }, f))
   const sight = useSightPreview()
   const zoneNotes = useZoneNotes()
+  const tabletop = useStore((s) => !!s.settings.tabletop)
+  const hints = useAids()
+  const toggleHints = useStore((s) => s.toggleHints)
+  const ownDice = useStore((s) => !!s.settings.ownDice)
+  const toggleOwnDice = useStore((s) => s.toggleOwnDice)
+  const selectedId = useStore((s) => s.selectedUnitId)
+  const [eyeOf, setEyeOf] = useState<string | null>(null)
+  const canEye = !!selectedId && !!game.units.find((u) => u.id === selectedId && u.models.some((m) => !m.destroyed))
 
   return (
     <div ref={ref} className="relative h-full w-full overflow-hidden bg-stone-800" data-testid="board">
@@ -191,10 +205,19 @@ export function Board() {
         <button className="board-btn" onClick={() => zoomBy(0.8)} aria-label={tr('Zoom out')} title={tr('Zoom out')}>−</button>
         <button className="board-btn text-xs" onClick={() => setVp(null)} title={tr('Fit the field')}>⤢</button>
         <button className={`board-btn text-xs ${tilt ? 'ring-2 ring-yellow-400' : ''}`} onClick={() => { setVp(null); toggleTilt() }} aria-pressed={tilt} title={tr('2.5D view: tilt the field')}>2.5D</button>
+        <button className="board-btn text-xs" disabled={!canEye} onClick={() => setEyeOf(selectedId)} title={canEye ? tr('Model’s-eye view: see the table from the head of the selected unit’s model') : tr('Select a unit to look through its eyes')}>👁</button>
+        {tabletop && <button className={`board-btn text-xs ${ownDice ? 'ring-2 ring-emerald-400' : 'opacity-60'}`} onClick={toggleOwnDice} aria-pressed={ownDice} title={ownDice ? tr('Own dice are on: you roll real dice and enter them. Click to let the app roll.') : tr('Roll your own dice: the app asks for each handful, as at the table.')}>🎲</button>}
+        {tabletop && <button className={`board-btn text-xs ${hints ? 'ring-2 ring-yellow-400' : 'opacity-60'}`} onClick={toggleHints} aria-pressed={hints} title={hints ? tr('Hints are on. Turn them off for a pure exam, as at a real table.') : tr('Hints are off. Turn them back on.')}>💡</button>}
       </div>
       <Legend allZones={allZones} setAllZones={setAllZones} />
       {hover && <ModelTooltip hover={hover} view={view} width={size.w} project={tilt ? (p) => tiltPoint({ x: p.x - ox, y: p.y - oy }, size.w, size.h) : (p) => ({ x: p.x - ox, y: p.y - oy })} />}
       <ActionBar />
+      <ExamPanel />
+      <TeacherCard />
+      <PhaseChecklist />
+      <DicePanel />
+      <PuzzleCard />
+      {eyeOf && <Suspense fallback={null}><EyeView unitId={eyeOf} onClose={() => setEyeOf(null)} /></Suspense>}
     </div>
   )
 }
@@ -211,13 +234,14 @@ function useSightPreview(): Sight | null {
   const selectedId = useStore((s) => s.selectedUnitId)
   const deploying = useStore((s) => !!s.deploying)
   const draft = useDeferredValue(useStore((s) => s.draft))
+  const aids = useAids()
   return useMemo(() => {
-    if (deploying || game.winner || game.phase !== 'movement' || actor(game) !== human) return null
+    if (!aids || deploying || game.winner || game.phase !== 'movement' || actor(game) !== human) return null
     const u = selectedId ? findUnit(game, selectedId) : undefined
     if (!u || u.owner !== human || u.move !== 'none') return null
     const p = movePreview(game, u.id, draft, moveModeFor(game, u))
     return p && { ...p, planned: Object.keys(draft).length > 0 }
-  }, [game, human, selectedId, draft, deploying])
+  }, [game, human, selectedId, draft, deploying, aids])
 }
 
 /** While the selected own unit is dragged: whom its zones will cover, and which zones it enters or leaves. */
@@ -234,11 +258,13 @@ function useZoneNotes(): string[] {
 }
 
 function SightPanel({ sight, zoneNotes }: { sight: Sight; zoneNotes: string[] }) {
+  // tabletop mode: the charge roll is asked before a charge, so its distance is not given away here
+  const tabletop = useStore((s) => !!s.settings.tabletop)
   const list = (rows: { name: string; extra?: string }[]) =>
     rows.length ? rows.map((r) => (r.extra ? `${r.name} (${r.extra})` : r.name)).join(', ') : tr('nobody')
   const pct = (p: number) => `${Math.round(p * 100)}%`
   return (
-    <details open className="absolute left-2 top-[5.5rem] z-[1] w-[min(19rem,calc(100%-4rem))] rounded-lg border border-sky-700 bg-stone-950/90 px-2 py-1.5 text-[11px] leading-snug text-stone-200 shadow-lg" data-testid="sight-panel">
+    <details open className="absolute left-2 top-[5.5rem] z-[1] w-[min(19rem,calc(100%-4rem))] border-l-4 border-stone-500 bg-stone-950/90 px-2 py-1.5 text-[11px] leading-snug text-stone-200 shadow-lg" data-testid="sight-panel">
       <summary className="cursor-pointer font-semibold text-sky-300">👁 {sight.planned ? tr('If you stand here') : tr('From the current position')}</summary>
       <ul className="mt-1 flex flex-col gap-1">
         <li><span className="text-emerald-300">{tr('🎯 You will be able to shoot:')}</span> {list(sight.canShoot.map((r) => ({ name: r.name, extra: r.firing !== undefined && r.models !== undefined && r.firing < r.models ? tr('~{fmt} wounds, {firing} of {models} fire', { fmt: fmt(r.dmg), firing: r.firing, models: r.models }) : tr('~{fmt} wounds', { fmt: fmt(r.dmg) }) })))}</li>
@@ -246,7 +272,7 @@ function SightPanel({ sight, zoneNotes }: { sight: Sight; zoneNotes: string[] })
         {sight.seenOutOfRange.length > 0 && <li><span className="text-amber-300">{tr('👁 Visible but out of reach:')}</span> {list(sight.seenOutOfRange)}</li>}
         <li><span className="text-rose-300">{tr('⚠ They will be able to shoot you:')}</span> {list(sight.shotBy.map((r) => ({ name: r.name, extra: tr('~{fmt} wounds', { fmt: fmt(r.dmg) }) })))}</li>
         <li><span className="text-orange-300">{tr('⚔ They can charge:')}</span> {list(sight.chargedBy.map((r) => ({ name: r.name, extra: pct(r.p) })))}</li>
-        {sight.charges.length > 0 && (
+        {sight.charges.length > 0 && !tabletop && (
           <li>
             <span className="text-emerald-300">{tr('🗡 You will be able to charge:')}</span>{' '}
             {sight.charges.slice(0, 3).map((c, i) => (
@@ -302,21 +328,30 @@ function useKeyboard() {
 
 // ---------------------------------------------------------------- overlays (DOM)
 
+/** Tabletop mode: on the player's own turn the banner names the phase and leaves the decision to them. */
+function tableHint(st: ReturnType<typeof useStore.getState>): { text: string; tone: 'info' } | null {
+  const g = st.game!
+  // flow prompts (a re-roll to decide, a reaction window) are not rule answers: they stay
+  if (hintsOn(st.settings) || st.measuring || g.winner || g.pendingReroll || g.reaction || actor(g) !== st.settings.human) return null
+  const { right, asked, slips } = st.exam
+  return { text: tr('{phase}: decide yourself, as at the table. A mistake — the teacher explains why. Stuck? “💡”.', { phase: PHASE_NAME[g.phase] }) + (asked || slips ? tr(' Exam: {right}/{asked} right, rules mistakes: {slips}.', { right, asked, slips }) : ''), tone: 'info' }
+}
+
 function GuideBanner() {
   const st = useStore()
   const hint = st.review
     ? { text: tr('Attack review: press “Next ▶” to go through the rolls step by step. The game is waiting for you.'), tone: 'info' as const }
     : st.deploying
     ? deploymentHint(st.game!, st.settings.human, { selectedUnitId: st.selectedUnitId, draft: st.draft, placed: st.deploying.placed })
-    : nextStepHint(st.game!, st.settings.human, { ...st, aimFirst: st.settings.explain !== 'minimal' })
+    : tableHint(st) ?? nextStepHint(st.game!, st.settings.human, { ...st, aimFirst: st.settings.explain !== 'minimal' })
   const tone = {
-    info: 'bg-stone-900/85 border-stone-500',
-    action: 'bg-emerald-950/90 border-emerald-500',
-    warn: 'bg-rose-950/90 border-rose-500',
-    wait: 'bg-stone-900/85 border-sky-600',
+    info: 'border-stone-400',
+    action: 'border-emerald-400',
+    warn: 'border-rose-400',
+    wait: 'border-sky-400',
   }[hint.tone]
   return (
-    <div className={`pointer-events-none absolute left-1/2 top-2 z-[1] w-[min(92%,640px)] -translate-x-1/2 rounded-lg border px-3 py-2 text-center text-sm shadow-lg ${tone}`} role="status" data-testid="guide">
+    <div className={`pointer-events-none absolute left-1/2 top-2 z-[1] w-[min(92%,640px)] -translate-x-1/2 border-l-4 bg-stone-950/90 px-3 py-2 text-sm shadow-lg ${tone}`} role="status" data-testid="guide">
       {hint.tone === 'wait' && <span className="mr-1 inline-block animate-spin">⏳</span>}
       {hint.text}
     </div>
@@ -448,6 +483,9 @@ function Legend({ allZones, setAllZones }: { allZones: boolean; setAllZones: (v:
 
 function ActionBar() {
   const st = useStore()
+  const aids = hintsOn(st.settings)
+  // tabletop mode: an illegal action is never greyed out — trying it brings the teacher
+  const tabletop = !!st.settings.tabletop
   const game = st.game!
   const human = st.settings.human
   // two-step "end phase" when units could still act (reminder, never a block)
@@ -462,37 +500,31 @@ function ActionBar() {
   const btn = (key: string, cmd: Command, label: string, primary = false) => {
     const v = validate(game, cmd)
     buttons.push(
-      <button key={key} className={`btn ${primary ? 'btn-primary' : ''}`} disabled={!v.ok} title={v.ok ? undefined : v.reason} onClick={() => st.dispatch(cmd)}>
-        {label}
+      <button key={key} className={`btn ${primary ? 'btn-primary' : ''}`} disabled={!v.ok && !tabletop} title={v.ok || !aids ? undefined : v.reason} onClick={() => st.dispatch(cmd)}>
+        {plain(label)}
       </button>,
     )
   }
 
-  if (game.phase === 'command' && human === 'orks' && !game.players.orks.waaaghUsed) btn('waaagh', { type: 'callWaaagh' }, '📣 WAAAGH!')
-  if (game.phase === 'command' && game.players[human].shadowUsed === false) btn('shadow', { type: 'callShadow' }, tr('🌑 Shadow in the Warp'))
-  if (game.phase === 'command' && game.players[human].imperative === null) {
-    btn('protector', { type: 'imperative', imperative: 'protector' }, tr('🛡 Protector'))
-    btn('conqueror', { type: 'imperative', imperative: 'conqueror' }, tr('⚔ Conqueror'))
-  }
-  if (mine && hasAbility(mine, 'defendDivineWork') && !game.players[human].divineUsed) btn('divine', { type: 'divineWork', unitId: mine.id }, tr('⚙ Defend the Divine Work'))
+  // the army rules of the Command phase are in the panel on the right, with what each one does
   if (game.phase === 'movement' && mine && mine.move === 'none') {
     const mode = moveModeFor(game, mine)
     if (hasDraft) {
-      buttons.push(<button key="reset" className="btn" onClick={() => st.clearDraft()} title={tr('Return the models to their starting places (Esc)')}>{tr('↺ Undo')}</button>)
+      buttons.push(<button key="reset" className="btn" onClick={() => st.clearDraft()} title={tr('Return the models to their starting places (Esc)')}>{plain(tr('↺ Undo'))}</button>)
       btn('confirm', moveCommand(game, mine, st.draft, st.moveOptions), tr('✓ Confirm {value}', { value: mode === 'advance' ? tr('advance') : mode === 'fallBack' ? tr('fall back') : tr('movement') }), true)
     } else if (mine.advanceRoll === null && mode === 'normal') {
       btn('advance', { type: 'declareAdvance', unitId: mine.id }, tr('⚡ Advance (+D6″)'))
     }
     if (mine.advanceRoll !== null && !mine.advanceRerolled && (hasAbility(mine, 'waaagh') || leadingAbility(mine, 'superlativeStrategist')))
       btn('reroll', { type: 'rerollAdvance', unitId: mine.id }, hasAbility(mine, 'waaagh') ? tr('🎲 Re-roll (Waaagh!)') : tr('🎲 Re-roll (Superlative Strategist)'))
-    if (isFlyer(mine)) buttons.push(<button key="fly" className={`btn ${st.moveOptions.fly ? 'btn-primary' : ''}`} aria-pressed={st.moveOptions.fly} onClick={() => st.setMoveOptions({ fly: !st.moveOptions.fly })} title={tr('FLY: −2″ to movement, but the models fly over models and terrain')}>{tr('🕊 Take off (−2″)')}</button>)
-    if (hasAbility(mine, 'battleFocus') && (game.players[human].focus ?? 0) > 0) buttons.push(<button key="swift" className={`btn ${st.moveOptions.swift ? 'btn-primary' : ''}`} aria-pressed={st.moveOptions.swift} onClick={() => st.setMoveOptions({ swift: !st.moveOptions.swift })} title={tr('Battle Focus: a token gives +2″ to movement')}>{tr('✦ Swift as the Wind (+2″) · tokens {focus}', { focus: game.players[human].focus })}</button>)
-    buttons.push(<DragModeToggle key="group" stuck={hasDraft && !validate(game, moveCommand(game, mine, st.draft, st.moveOptions)).ok} />)
+    if (isFlyer(mine)) buttons.push(<button key="fly" className={`btn ${st.moveOptions.fly ? 'btn-primary' : ''}`} aria-pressed={st.moveOptions.fly} onClick={() => st.setMoveOptions({ fly: !st.moveOptions.fly })} title={tr('FLY: −2″ to movement, but the models fly over models and terrain')}>{plain(tr('🕊 Take off (−2″)'))}</button>)
+    if (hasAbility(mine, 'battleFocus') && (game.players[human].focus ?? 0) > 0) buttons.push(<button key="swift" className={`btn ${st.moveOptions.swift ? 'btn-primary' : ''}`} aria-pressed={st.moveOptions.swift} onClick={() => st.setMoveOptions({ swift: !st.moveOptions.swift })} title={tr('Battle Focus: a token gives +2″ to movement')}>{plain(tr('✦ Swift as the Wind (+2″) · tokens {focus}', { focus: game.players[human].focus }))}</button>)
+    buttons.push(<DragModeToggle key="group" stuck={aids && hasDraft && !validate(game, moveCommand(game, mine, st.draft, st.moveOptions)).ok} />)
   }
   if (game.phase === 'shooting' && mine && st.aimTargetId) {
     const aim = findUnit(game, st.aimTargetId)
     if (aim) {
-      buttons.push(<button key="unaim" className="btn" onClick={() => st.setAim(null)}>{tr('✕ Another target')}</button>)
+      buttons.push(<button key="unaim" className="btn" onClick={() => st.setAim(null)}>{plain(tr('✕ Another target'))}</button>)
       btn('fire', { type: 'shoot', unitId: mine.id, targetId: aim.id, ...st.shotOptions }, tr('🎯 Fire at “{name}”', { name: aim.name }), true)
     }
   }
@@ -503,8 +535,10 @@ function ActionBar() {
     if (game.pendingCharge?.unitId === mine.id) btn('skip', { type: 'skipCharge', unitId: mine.id }, tr('Give up the charge'))
     else if (canActNow(game, mine)) btn('charge', { type: 'declareCharge', unitId: mine.id }, tr('🎲 Declare a charge (2D6)'))
   }
-  if (st.history.length) buttons.push(<button key="undo" className="btn" onClick={() => st.undo()} title={tr('Undo the last action without dice rolls')}>{tr('↶ Undo')}</button>)
+  if (st.history.length) buttons.push(<button key="undo" className="btn" onClick={() => st.undo()} title={tr('Undo the last action without dice rolls')}>{plain(tr('↶ Undo'))}</button>)
 
+  const skip = skipsIdle(st)
+  const label = nextPhaseLabel(game, skip)
   const endV = validate(game, { type: 'endPhase' })
   const warn = st.settings.explain !== 'minimal' ? endPhaseWarning(game, human) : null
   const onEnd = () => {
@@ -514,15 +548,23 @@ function ActionBar() {
       return
     }
     setArmed(null)
-    st.dispatch({ type: 'endPhase' })
+    if (!st.dispatch({ type: 'endPhase' }) || !skip) return
+    // straight on through the phases with nothing to do; it stops wherever anybody has a decision
+    const passed: string[] = []
+    for (let g = useStore.getState().game; g && passed.length < PHASES.length && canPassPhase(g, human); g = useStore.getState().game) {
+      const name = PHASE_SHORT[g.phase]
+      if (!useStore.getState().dispatch({ type: 'endPhase' })) break
+      passed.push(name)
+    }
+    if (passed.length) st.setMessage(tr('Skipped, nothing to do there: {list}.', { list: passed.join(', ') }), 'info')
   }
   buttons.push(
     <button key="end" className={`btn ${hasDraft || (warn && armed !== phaseKey) ? '' : 'btn-primary'}`} disabled={!endV.ok} title={endV.ok ? warn ?? undefined : endV.reason} onClick={onEnd} data-testid="next-phase">
-      {armed === phaseKey && warn ? tr('Yes, {toLowerCase}', { toLowerCase: nextPhaseLabel(game).toLowerCase() }) : nextPhaseLabel(game)} ▶
+      {armed === phaseKey && warn ? tr('Yes, {toLowerCase}', { toLowerCase: label.toLowerCase() }) : label} ▶
     </button>,
   )
   return (
-    <div className="absolute bottom-3 left-1/2 z-[1] flex max-w-[95%] -translate-x-1/2 flex-wrap items-stretch justify-center gap-1 rounded-xl bg-black/70 p-1.5 shadow-xl">
+    <div className="action-bar">
       {buttons}
     </div>
   )
@@ -534,13 +576,13 @@ export function DragModeToggle({ stuck = false }: { stuck?: boolean }) {
   const group = useStore((s) => s.groupDrag)
   const set = useStore((s) => s.setGroupDrag)
   const opt = (v: boolean, label: string, title: string) => (
-    <button type="button" aria-pressed={group === v} title={title} onClick={() => set(v)} className={`px-2 text-xs ${group === v ? 'bg-yellow-500 font-semibold text-black' : 'bg-stone-800 text-stone-200 hover:bg-stone-700'}`}>
-      {group === v ? '● ' : '○ '}{label}
+    <button type="button" aria-pressed={group === v} title={title} onClick={() => set(v)} className={`px-2 text-xs ${group === v ? 'bg-stone-600 text-yellow-400' : 'bg-stone-800 text-stone-400 hover:bg-stone-700'}`}>
+      {label}
     </button>
   )
   return (
     <>
-      <div className="flex overflow-hidden rounded border border-stone-600" role="group" aria-label={tr('What dragging moves')}>
+      <div className="flex overflow-hidden rounded-lg border border-stone-600" role="group" aria-label={tr('What dragging moves')}>
         {opt(true, tr('Whole unit'), tr('Dragging one model moves the whole unit'))}
         {opt(false, tr('One model at a time'), tr('Each model moves separately; you can move one, two or all, then one confirmation'))}
       </div>
@@ -557,17 +599,31 @@ function DeployBar() {
   const hasDraft = Object.keys(st.draft).length > 0
   const why = mine ? deploymentProblem(game, mine, st.draft) : tr('Pick your unit.')
   const placed = st.deploying!.placed
+  const [formation, setFormation] = useState<DeployPresetId | null>(null)
+  const human = st.settings.human
+  // the enemy and the terrain decide it, not where the player's own units stand: once per battlefield
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const best = useMemo(() => recommendedPreset(game, human), [game.terrain, human])
   const allPlaced = game.units.every((u) => u.owner !== st.settings.human || placed.includes(u.id))
+  const dragging = hasDraft || (mine && !placed.includes(mine.id))
   return (
-    <div className="absolute bottom-3 left-1/2 z-[1] flex max-w-[95%] -translate-x-1/2 flex-wrap items-stretch justify-center gap-1 rounded-xl bg-black/70 p-1.5 shadow-xl">
-      {hasDraft && <button className="btn" onClick={() => st.clearDraft()} title={tr('Return the models as they were (Esc)')}>{tr('↺ Undo')}</button>}
-      {mine && (
-        <button className={`btn ${allPlaced && !hasDraft ? '' : 'btn-primary'}`} disabled={!!why} title={why ?? 'Enter'} onClick={() => st.placeUnit(mine.id)}>
-          {tr('✓ Place “{name}”', { name: mine.name })}{placed.includes(mine.id) && !hasDraft ? tr(' (already placed)') : ''}
-        </button>
+    <div className="action-bar">
+      {/* the whole army in one click; every unit can still be moved afterwards, and undo takes the formation back */}
+      {!hasDraft && (
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label={plain(tr('⚡ Quick deployment'))}>
+          {DEPLOY_PRESETS.map((p) => (
+            <button key={p.id} className={`btn ${formation === p.id ? 'border-yellow-400 text-yellow-400' : ''}`} aria-pressed={formation === p.id} title={p.blurb} onClick={() => { st.deployPreset(p.id); setFormation(p.id) }}>
+              {p.name}{p.id === best && <span className="ml-1 text-xs text-emerald-300">{tr('rec.')}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+      {hasDraft && <button className="btn" onClick={() => st.clearDraft()} title={tr('Return the models as they were (Esc)')}>{plain(tr('↺ Undo'))}</button>}
+      {mine && dragging && (
+        <button className="btn btn-primary" disabled={!!why} title={why ?? 'Enter'} onClick={() => st.placeUnit(mine.id)}>{plain(tr('✓ Place “{name}”', { name: mine.name }))}</button>
       )}
       <DragModeToggle stuck={hasDraft && !!why} />
-      {st.deployHistory.length > 0 && <button className="btn" onClick={() => st.undo()} title={tr('Undo the last placement')}>{tr('↶ Undo')}</button>}
+      {st.deployHistory.length > 0 && !hasDraft && <button className="btn" onClick={() => { st.undo(); setFormation(null) }} title={tr('Undo the last placement')}>{plain(tr('↶ Undo'))}</button>}
       <button className={`btn ${allPlaced && !hasDraft ? 'btn-primary' : ''}`} disabled={!allPlaced} title={allPlaced ? tr('Roll for the first turn and the start of round 1') : tr('First place all your units')} onClick={() => st.finishDeployment()}>
         {tr('Start the battle ▶')}
       </button>
@@ -589,7 +645,8 @@ function ModelTooltip({ hover, view, width, project }: { hover: Hover; view: Vie
   const sel = st.selectedUnitId ? findUnit(game, st.selectedUnitId) : undefined
   const human = st.settings.human
   const lines: { text: string; cls?: string }[] = []
-  if (sel && sel.owner === human && u.owner !== human && actor(game) === human) {
+  const aids = hintsOn(st.settings)
+  if (aids && sel && sel.owner === human && u.owner !== human && actor(game) === human) {
     const d = Math.min(...alive(sel).map((a) => modelDistance(a, m)))
     lines.push({ text: tr('To “{name}”: {fmt}″ (from the base edge)', { name: sel.name, fmt: fmt(d) }) })
     const cmd = targetCommand(game, sel, u)
@@ -597,7 +654,7 @@ function ModelTooltip({ hover, view, width, project }: { hover: Hover; view: Vie
       const v = validate(game, cmd.type === 'shoot' ? { ...cmd, ...st.shotOptions } : cmd)
       if (v.ok && cmd.type === 'shoot') {
         const plan = shootPlan(game, sel, u, st.shotOptions)
-        lines.push({ text: tr('🎯 Click to shoot: {reduce} attacks{value}', { reduce: plan.groups.reduce((a, g) => a + g.attacks, 0), value: plan.cover ? tr(', target in cover (−1 BS)') : '' }), cls: 'text-emerald-300' })
+        lines.push({ text: tr('🎯 Click to shoot: {reduce} attacks{value}', { reduce: plan.groups.reduce((a, g) => a + g.attacks, 0), value: plan.cover && !st.settings.tabletop ? tr(', target in cover (−1 BS)') : '' }), cls: 'text-emerald-300' })
         const all = shotAdvice(game, sel, st.shotOptions)
         const a = all.find((x) => x.targetId === u.id)
         if (a) {
@@ -608,7 +665,7 @@ function ModelTooltip({ hover, view, width, project }: { hover: Hover; view: Vie
       else lines.push({ text: `⛔ ${v.reason}`, cls: 'text-rose-300' })
     }
     // charge forecast for this enemy unit
-    if (game.phase === 'charge' && !sel.chargeDeclared && !game.pendingCharge) {
+    if (game.phase === 'charge' && !sel.chargeDeclared && !game.pendingCharge && !st.settings.tabletop) {
       const f = chargeForecast(game, sel).find((x) => x.targetId === u.id)
       if (f) {
         lines.push({ text: forecastLine(f), cls: f.verdict === 'good' ? 'text-emerald-300' : f.verdict === 'bad' ? 'text-rose-300' : 'text-amber-300' })
@@ -719,6 +776,8 @@ interface ModelTokenProps {
   shoot: boolean
   far: boolean
   threat: boolean
+  /** false in tabletop mode: no move limit, no target or «can act» rings, no illegal-move warning */
+  aids: boolean
   img: HTMLImageElement | undefined
   nodes: React.RefObject<Map<string, Konva.Group>>
   setHover: (h: Hover | null) => void
@@ -726,7 +785,7 @@ interface ModelTokenProps {
 
 /** One model on the table. Memoised with primitive props: dragging a unit re-renders only its own models, not the other
  * hundreds, and the handlers below are created once per render of a model, so react-konva does not re-bind every node. */
-const ModelToken = memo(function ModelToken({ game, u, m, pos, view, tilt, selected, draggable, deploying, unplaced, actionable, acted, target, aimed, max, fly, flip, passengers, badMove, shoot, far, threat, img, nodes, setHover }: ModelTokenProps) {
+const ModelToken = memo(function ModelToken({ game, u, m, pos, view, tilt, selected, draggable, deploying, unplaced, actionable, acted, target, aimed, max, fly, flip, passengers, badMove, shoot, far, threat, aids, img, nodes, setHover }: ModelTokenProps) {
   const r = radiusOf(m)
   const p = profileOf(m)
   const moved = dist(pos, m.pos) > 0.01
@@ -740,8 +799,10 @@ const ModelToken = memo(function ModelToken({ game, u, m, pos, view, tilt, selec
       return
     }
     if (target) {
+      // tabletop mode: the click is the attempt — the store asks the exam or the teacher explains the mistake
+      if (st.settings.tabletop) st.dispatch(target.cmd)
       // shooting for learners: first pick the target and read the breakdown, then "Fire"
-      if (target.ok && target.cmd.type === 'shoot' && st.settings.explain !== 'minimal') st.setAim(u.id)
+      else if (target.ok && target.cmd.type === 'shoot' && st.settings.explain !== 'minimal') st.setAim(u.id)
       else if (target.ok) st.dispatch(target.cmd)
       else {
         const v = validate(game, target.cmd)
@@ -768,14 +829,14 @@ const ModelToken = memo(function ModelToken({ game, u, m, pos, view, tilt, selec
 
   return (
     <Group>
-      {selected && draggable && !deploying && (
+      {aids && selected && draggable && !deploying && (
         <Circle x={m.pos.x} y={m.pos.y} radius={max + r} stroke="#ffffff" strokeWidth={0.05} dash={[0.3, 0.2]} opacity={0.45} listening={false} />
       )}
       {moved && (
         <>
           <Circle x={m.pos.x} y={m.pos.y} radius={r} stroke="#ffffff" strokeWidth={0.05} dash={[0.15, 0.1]} opacity={0.6} listening={false} />
           <Line points={flat(way.points)} stroke="#ffffff" strokeWidth={0.05} dash={[0.2, 0.1]} listening={false} />
-          {!deploying && <Text x={m.pos.x - 1} y={m.pos.y - r - 0.5} width={2} align="center" text={tr('{fmt}″ of {fmt2}″', { fmt: fmt(way.length), fmt2: fmt(max) })} fontSize={0.38} fill="#ffffff" shadowColor="black" shadowBlur={0.1} listening={false} />}
+          {!deploying && <Text x={m.pos.x - 1} y={m.pos.y - r - 0.5} width={2} align="center" text={aids ? tr('{fmt}″ of {fmt2}″', { fmt: fmt(way.length), fmt2: fmt(max) }) : `${fmt(way.length)}″`} fontSize={0.38} fill="#ffffff" shadowColor="black" shadowBlur={0.1} listening={false} />}
         </>
       )}
       <Group
@@ -786,7 +847,8 @@ const ModelToken = memo(function ModelToken({ game, u, m, pos, view, tilt, selec
         dragBoundFunc={(abs) => {
           // deployment: board edges only; movement: also the move allowance
           const w = screenToWorld(view, abs)
-          const c = clampToRadius(m.pos, w, max)
+          // tabletop mode: nothing stops a model at its limit, as with a real one; the move is checked when confirmed
+          const c = aids ? clampToRadius(m.pos, w, max) : w
           c.x = Math.min(game.board.width - r, Math.max(r, c.x))
           c.y = Math.min(game.board.height - r, Math.max(r, c.y))
           return worldToScreen(view, c)
@@ -796,12 +858,12 @@ const ModelToken = memo(function ModelToken({ game, u, m, pos, view, tilt, selec
         onDragEnd={(e) => onDragMove(e.target)}
         onClick={(e) => { e.cancelBubble = true; onClick() }}
         onTap={(e) => { e.cancelBubble = true; onClick() }}
-        onMouseEnter={(e) => { setCursor(e, draggable ? 'grab' : target ? (target.ok ? 'crosshair' : 'not-allowed') : 'pointer'); setHover({ unitId: u.id, modelId: m.id }) }}
+        onMouseEnter={(e) => { setCursor(e, draggable ? 'grab' : target && aids ? (target.ok ? 'crosshair' : 'not-allowed') : 'pointer'); setHover({ unitId: u.id, modelId: m.id }) }}
         onMouseLeave={(e) => { setCursor(e, 'default'); setHover(null) }}
       >
-        {actionable && !selected && <Circle radius={r + 0.2} stroke="#4ade80" strokeWidth={0.09} dash={[0.25, 0.12]} listening={false} />}
-        {selected && <Circle radius={r + 0.2} stroke={badMove && moved ? '#ef4444' : '#facc15'} strokeWidth={0.12} listening={false} />}
-        {target && <Circle radius={r + 0.22} stroke={target.ok ? '#4ade80' : '#ef4444'} strokeWidth={target.ok ? 0.14 : 0.07} opacity={target.ok ? 1 : 0.6} listening={false} />}
+        {aids && actionable && !selected && <Circle radius={r + 0.2} stroke="#4ade80" strokeWidth={0.09} dash={[0.25, 0.12]} listening={false} />}
+        {selected && <Circle radius={r + 0.2} stroke={aids && badMove && moved ? '#ef4444' : '#facc15'} strokeWidth={0.12} listening={false} />}
+        {aids && target && <Circle radius={r + 0.22} stroke={target.ok ? '#4ade80' : '#ef4444'} strokeWidth={target.ok ? 0.14 : 0.07} opacity={target.ok ? 1 : 0.6} listening={false} />}
         {aimed && <Circle radius={r + 0.45} stroke="#facc15" strokeWidth={0.12} dash={[0.3, 0.15]} listening={false} />}
         {shoot && <Circle radius={r + 0.22} stroke="#4ade80" strokeWidth={0.1} dash={[0.25, 0.12]} listening={false} />}
         {far && <Circle radius={r + 0.22} stroke="#fbbf24" strokeWidth={0.07} dash={[0.12, 0.12]} listening={false} />}
@@ -853,6 +915,7 @@ function BoardLayers({ game, view, tilt, stageRef, setHover, sight, hoverUnitId,
   const measure = useStore((s) => s.measure)
   const selectedTerrainId = useStore((s) => s.selectedTerrainId)
   const deploying = useStore((s) => s.deploying)
+  const aids = useAids()
   // turn plan: primary VP at stake on each objective, for the human
   const stakes = useMemo(() => (game.mission && !deploying && !game.winner ? objectiveStakes(game, human) : {}), [game, deploying, human])
   const sightOf = useMemo(() => {
@@ -982,7 +1045,7 @@ function BoardLayers({ game, view, tilt, stageRef, setHover, sight, hoverUnitId,
           selected={selected} draggable={draggable} deploying={!!deploying} unplaced={unplaced} actionable={actionable} acted={acted}
           target={target} aimed={aimTargetId === u.id} max={max} fly={moveOptions.fly} flip={flip} passengers={passengers}
           badMove={!!draftValidity && !draftValidity.ok}
-          shoot={!!seen?.shoot} far={!!seen?.far} threat={!!seen?.threat}
+          shoot={!!seen?.shoot} far={!!seen?.far} threat={!!seen?.threat} aids={aids || !!deploying}
           img={images[tokenImageFor(m.profileId, customTokens) ?? '']}
           nodes={nodes} setHover={setHover}
         />
