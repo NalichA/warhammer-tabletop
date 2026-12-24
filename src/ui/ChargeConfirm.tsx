@@ -4,8 +4,8 @@ import { tr } from '../i18n/index'
 import { useStore } from '../store'
 
 /** A question before an action that usually wastes a unit: “Really charge?” (chargeAdvice.ts chargeWarning),
- * “Really Advance?” (advanceAdvice.ts), “Really get out here?” (disembarkAdvice.ts) or “Start with an empty transport?”. “Cancel” is the default, so Enter does not
- * throw a unit away. */
+ * “Really Advance?” (advanceAdvice.ts), “Really get out here?” (disembarkAdvice.ts), “Start with an empty transport?” or “Start like this?”
+ * (deploymentAdvice.ts). “Cancel” is the default, so Enter does not throw a unit away. */
 export function ChargeConfirm() {
   const c = useStore((s) => s.chargeConfirm)
   const game = useStore((s) => s.game)
@@ -38,6 +38,12 @@ export function ChargeConfirm() {
       note: tr('To put a unit inside: select the unit, then in “🚚 Transports” press the button with the transport’s name.'),
       cancel: tr('Back to deployment'),
       go: tr('Start without it'),
+    },
+    exposed: {
+      title: tr('Start like this? If the enemy goes first'),
+      note: tr('An average estimate: the enemy moves straight at the unit and everyone in reach picks it. Move the unit back or behind ruins, or start if it is meant as bait.'),
+      cancel: tr('Back to deployment'),
+      go: tr('Start anyway'),
     },
   }[c.kind ?? 'charge']
   return (

@@ -36,3 +36,12 @@ The best-fitting preset is marked “rec.”.
 ## Where it is applied
 
 In open battles (scenarios with custom armies, `combat-patrol`), both armies start in their recommended preset. The AI sets up first and only knows the player's deployment zone. The player's preset then takes the AI's positions into account. Training scenarios keep their hand-made positions.
+
+## The question before the battle
+
+“Start the battle” first asks “Start like this?” when `deploymentWarning` (`src/game/deploymentAdvice.ts`) finds a unit that could be lost in the opponent's first turn:
+
+- the shooting of all enemies that reach it would together take all its wounds on average (half of them for a transport with a unit inside);
+- or an enemy unit reaches it with a charge at least half of the time.
+
+It is an estimate, not a search: each enemy unit makes its normal move straight at the unit, terrain on the way is ignored, and all of them pick this one unit. “Back to deployment” selects the unit most at risk. There is no question in the “minimal” explanations mode, nor in the tabletop mode without hints.

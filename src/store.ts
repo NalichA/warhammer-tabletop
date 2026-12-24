@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { AiDecision, AiLevel } from './game/ai/ai'
 import { advanceWarning } from './game/advanceAdvice'
+import { deploymentWarning } from './game/deploymentAdvice'
 import { disembarkWarning } from './game/disembarkAdvice'
 import { chargeWarning } from './game/chargeAdvice'
 import { aiEmbark, carryProblem, disembarkSpot, embark, emptyDedicated, leaveBeforeBattle } from './game/rules/transports'
@@ -149,9 +150,10 @@ interface Store {
   aimTargetId: string | null
   /** a question before an action that usually wastes a unit: a charge the forecast advises against (chargeAdvice.ts
    * chargeWarning; no `kind`), an Advance that costs the unit its shooting (advanceAdvice.ts, kind 'advance'), or the
-   * start of the battle with an empty Dedicated Transport (kind 'start', `unitId` is the transport), or getting out of a
+   * start of the battle with an empty Dedicated Transport (kind 'start', `unitId` is the transport) or with units the
+   * enemy could destroy in the first turn (deploymentAdvice.ts, kind 'exposed'), or getting out of a
    * transport into the open (disembarkAdvice.ts, kind 'disembark', `cmd` is that action) */
-  chargeConfirm: { unitId: string; why: string[]; kind?: 'advance' | 'start' | 'disembark'; cmd?: Command } | null
+  chargeConfirm: { unitId: string; why: string[]; kind?: 'advance' | 'start' | 'exposed' | 'disembark'; cmd?: Command } | null
   /** the player confirmed that action: the next declareCharge of this unit (or declareAdvance, as `advance:<id>`, or
    * disembark, as `disembark:<id>`) goes through */
   chargeOk: string | null
@@ -216,7 +218,7 @@ interface Store {
   /** Sets up every unit of the player in a deployment preset (all count as placed; each can still be moved). */
   deployPreset: (id: DeployPresetId) => void
   /** start the battle; without `force` an empty Dedicated Transport (removed at the start) is asked about first */
-  finishDeployment: (force?: boolean) => boolean
+  finishDeployment: (confirmed?: 'start' | 'exposed') => boolean
   quit: () => void
   /** The single entry point for every command from any controller (local UI, AI, future remote).
    * Returns the full result (accepted action or reject code) so a network adapter can answer the sender. */
@@ -593,7 +595,7 @@ export const useStore = create<Store>((set, get) => {
     })
   },
 
-  finishDeployment: (force) => {
+  finishDeployment: (confirmed) => {
     const { game, deploying, settings } = get()
     if (!game || !deploying) return false
     const issues = deploymentIssues(game, settings.human, deploying.placed)
@@ -602,9 +604,16 @@ export const useStore = create<Store>((set, get) => {
       return false
     }
     // an empty Dedicated Transport is removed when the battle starts: its points are lost, so ask first
-    const empty = force || settings.explain === 'minimal' ? [] : emptyDedicated(game, settings.human)
+    const empty = confirmed || settings.explain === 'minimal' ? [] : emptyDedicated(game, settings.human)
     if (empty.length) {
       set({ chargeConfirm: { kind: 'start', unitId: empty[0].id, why: empty.map((t) => tr('{transport} has nobody inside: a Dedicated Transport without passengers is removed before the battle.', { transport: quote(t.name) })) } })
+      return false
+    }
+    // units the enemy could destroy before they do anything, if it goes first
+    const ask = confirmed !== 'exposed' && settings.explain !== 'minimal' && !(settings.tabletop && settings.hideHints)
+    const exposed = ask ? deploymentWarning(game, settings.human) : null
+    if (exposed) {
+      set({ chargeConfirm: { kind: 'exposed', ...exposed } })
       return false
     }
     const seed = (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0
@@ -759,10 +768,10 @@ export const useStore = create<Store>((set, get) => {
 
   confirmCharge: (go) => {
     const c = get().chargeConfirm
-    if (c?.kind === 'start') {
-      // “Back”: select the transport, so its panel (who can get in) is right there
+    if (c?.kind === 'start' || c?.kind === 'exposed') {
+      // “Back”: select the transport, so its panel (who can get in) is right there, or the unit most at risk
       set(go ? { chargeConfirm: null } : { chargeConfirm: null, selectedUnitId: c.unitId })
-      if (go) get().finishDeployment(true)
+      if (go) get().finishDeployment(c.kind)
       return
     }
     if (c?.kind === 'disembark') {
