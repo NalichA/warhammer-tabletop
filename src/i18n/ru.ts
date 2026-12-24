@@ -4693,6 +4693,8 @@ const catalog: Catalog = {
   "Optional: skip it to use the standard rosters.": "Необязательно: пропустите, чтобы использовать стандартные составы.",
   "Ready to start": "Готово к старту",
   "The AI’s plan was against the rules, so it took a simpler legal action.": "План ИИ нарушал правила, поэтому он выбрал более простое допустимое действие.",
+  "{unit} (~{fmt} wounds, it has {wounds})": "{unit} (~{fmt} ран, у отряда {wounds})",
+  "⚠ The opponent’s turn is next, and their shooting endangers: {list}. Put them behind cover or out of range, or destroy the shooters first.": "⚠ Дальше ход противника, и его стрельба угрожает: {list}. Отведите их за укрытие или вне дальности либо сначала уничтожьте стрелков.",
 }
 
 export default catalog

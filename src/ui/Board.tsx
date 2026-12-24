@@ -14,7 +14,7 @@ import { objectiveStakes } from '../game/missionAdvice'
 import { passengersOf } from '../game/rules/transports'
 import { clampToRadius, fitBoard, screenToWorld, worldToScreen, zoomAt, type Viewport } from '../view/transform'
 import { canvasRatio, liftOf, stageBox, TILT_FIT, TOKEN_LIFT, tiltCss, tiltPoint, untiltPoint } from '../view/tilt'
-import { actedThisPhase, canActNow, canPassPhase, deploymentHint, endPhaseWarning, idleGunsWarning, nextPhaseLabel, nextStepHint, PHASE_SHORT, skipsIdle, targetCommand } from './guidance'
+import { actedThisPhase, canActNow, canPassPhase, deploymentHint, endPhaseWarning, exposedWarning, idleGunsWarning, nextPhaseLabel, nextStepHint, PHASE_SHORT, skipsIdle, targetCommand } from './guidance'
 import { plain } from './help'
 import { DEPLOY_PRESETS, recommendedPreset, type DeployPresetId } from '../game/army/deployPresets'
 import { PHASES } from '../game/types'
@@ -494,7 +494,7 @@ function ActionBar() {
   // two-step "end phase" when units could still act (reminder, never a block)
   const [armed, setArmed] = useState<string | null>(null)
   // the last warning about guns with nothing to shoot: a new one is shown even if this phase was already confirmed once
-  const [idleTold, setIdleTold] = useState<string | null>(null)
+  const [told, setTold] = useState<string | null>(null)
   const phaseKey = `${game.round}|${game.activePlayer}|${game.phase}`
   if (st.deploying) return <DeployBar />
   if (game.winner || actor(game) !== human) return null
@@ -547,15 +547,18 @@ function ActionBar() {
   const endV = validate(game, { type: 'endPhase' })
   const warn = st.settings.explain !== 'minimal' ? endPhaseWarning(game, human) : null
   const onEnd = () => {
-    const idle = aids && st.settings.explain !== 'minimal' ? idleGunsWarning(game, human) : null
-    if ((warn && armed !== phaseKey) || (idle && idleTold !== `${phaseKey}|${idle}`)) {
+    const hints = aids && st.settings.explain !== 'minimal'
+    const idle = hints ? idleGunsWarning(game, human) : null
+    const exposed = hints ? exposedWarning(game, human) : null
+    const news = idle || exposed ? `${phaseKey}|${idle}|${exposed?.key}` : null
+    if ((warn && armed !== phaseKey) || (news && told !== news)) {
       setArmed(phaseKey)
-      setIdleTold(idle && `${phaseKey}|${idle}`)
-      st.setMessage(idle ? `${idle} ${warn ?? tr('Press again to move on.')}` : warn, 'info')
+      setTold(news)
+      st.setMessage(news ? [idle, exposed?.text, warn ?? tr('Press again to move on.')].filter(Boolean).join(' ') : warn, 'info')
       return
     }
     setArmed(null)
-    setIdleTold(null)
+    setTold(null)
     if (!st.dispatch({ type: 'endPhase' }) || !skip) return
     // straight on through the phases with nothing to do; it stops wherever anybody has a decision
     const passed: string[] = []
@@ -568,7 +571,7 @@ function ActionBar() {
   }
   buttons.push(
     <button key="end" className={`btn ${hasDraft || (warn && armed !== phaseKey) ? '' : 'btn-primary'}`} disabled={!endV.ok} title={endV.ok ? warn ?? undefined : endV.reason} onClick={onEnd} data-testid="next-phase">
-      {armed === phaseKey && (warn || idleTold) ? tr('Yes, {toLowerCase}', { toLowerCase: label.toLowerCase() }) : label} ▶
+      {armed === phaseKey && (warn || told) ? tr('Yes, {toLowerCase}', { toLowerCase: label.toLowerCase() }) : label} ▶
     </button>,
   )
   return (
