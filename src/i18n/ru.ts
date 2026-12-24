@@ -4692,6 +4692,7 @@ const catalog: Catalog = {
   "🧭 Turn plan (the opponent is moving now)": "🧭 План хода (сейчас ходит противник)",
   "Optional: skip it to use the standard rosters.": "Необязательно: пропустите, чтобы использовать стандартные составы.",
   "Ready to start": "Готово к старту",
+  "The AI’s plan was against the rules, so it took a simpler legal action.": "План ИИ нарушал правила, поэтому он выбрал более простое допустимое действие.",
 }
 
 export default catalog

@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { decide } from '../ai/ai'
-import { actor } from '../engine'
+import { legalCommand } from '../ai/legal'
+import { actor, validate } from '../engine'
 import { decideAsync, resetAiWorker, type AiWorkerLike } from '../ai/aiClient'
 import type { AiRequest, AiResponse } from '../ai/worker'
 import { useStore } from '../../store'
+import { tr } from '../../i18n/index'
+import type { Command } from '../types'
 import { started } from './helpers'
 
 // The AI runs in a Web Worker in the browser. jsdom has no workers, so a stand-in runs `decide` on a
@@ -117,5 +120,54 @@ describe('store: aiStepAsync', () => {
     expect(await b).toBe(false)
     expect(await a).toBe(true)
     expect(w.received).toHaveLength(1)
+  })
+  /** Always proposes `cmd`, whatever the position: a stand-in for a mistake in the AI. */
+  const stubborn = (cmd: Command): AiWorkerLike => {
+    const w: AiWorkerLike = {
+      onmessage: null,
+      onerror: null,
+      terminate() {},
+      postMessage(msg: AiRequest) {
+        setTimeout(() => w.onmessage?.(new MessageEvent('message', { data: { id: msg.id, decision: { cmd, explanation: 'plan' } } })), 0)
+      },
+    }
+    return w
+  }
+
+  it('a plan the engine refuses does not stop the battle: the unit stays, and the turn reaches the player', async () => {
+    resetAiWorker(null)
+    aiToAct()
+    while (useStore.getState().game!.phase === 'command') expect(await useStore.getState().aiStepAsync()).toBe(true)
+    const unit = useStore.getState().game!.units.find((u) => u.owner === 'marines')!
+    const far = Object.fromEntries(unit.models.map((m) => [m.id, { x: m.pos.x + 40, y: m.pos.y }]))
+    const cmd: Command = { type: 'move', unitId: unit.id, mode: 'normal', positions: far }
+    expect(validate(useStore.getState().game!, cmd).ok).toBe(false)
+    resetAiWorker(stubborn(cmd))
+    expect(await useStore.getState().aiStepAsync()).toBe(true)
+    const now = useStore.getState().game!.units.find((u) => u.id === unit.id)!
+    expect(now.models.map((m) => m.pos)).toEqual(unit.models.map((m) => m.pos))
+    expect(now.move).not.toBe('none')
+    expect(useStore.getState().aiNotes.at(-1)!.text).toBe(tr('The AI’s plan was against the rules, so it took a simpler legal action.'))
+    for (let i = 0; i < 30 && actor(useStore.getState().game!) === 'marines'; i++) expect(await useStore.getState().aiStepAsync()).toBe(true)
+    expect(actor(useStore.getState().game!)).toBe('orks')
+  })
+})
+
+describe('legalCommand', () => {
+  it('returns a legal plan as it is', () => {
+    const s = started()
+    const { cmd } = decide(s, 'standard')!
+    expect(legalCommand(s, cmd)).toBe(cmd)
+  })
+
+  it('declines what waits for an answer: a charge move, a reaction', () => {
+    const s = started()
+    const bad: Command = { type: 'callWaaagh' }
+    const unit = s.units.find((u) => u.owner === s.activePlayer)!
+    const enemy = s.units.find((u) => u.owner !== s.activePlayer)!
+    const charge = { ...s, phase: 'charge' as const, pendingCharge: { unitId: unit.id, roll: 2, dice: [1, 1], targets: [enemy.id] } }
+    expect(legalCommand(charge, bad)).toEqual({ type: 'skipCharge', unitId: unit.id })
+    const reaction = { ...s, reaction: { player: enemy.owner, window: 'beforeShooting' as const, next: 'shooting' as const } }
+    expect(legalCommand(reaction, bad)).toEqual({ type: 'passReaction' })
   })
 })

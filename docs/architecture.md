@@ -36,6 +36,7 @@ The AI's `decide` is a pure function of the state, so where it runs does not cha
 - **The submit path is unchanged.** The decision goes through the same pipeline as before (`nextEnvelope` → `submit`), including the forced `endPhase` safeguard.
 - **Fallbacks.** Without workers (tests, jsdom, old browsers), when the worker reports an error, or when it crashes, `decideAsync` computes on the main thread instead.
 - **Synchronous path.** `store.aiStep()` stays synchronous. Tests and tools use it, and it makes exactly the same move.
+- **A plan the engine refuses.** Asked again in the same position, the AI gives the same answer, so a refused command would stop the battle on its turn. `legalCommand` (`src/game/ai/legal.ts`) replaces it with a small legal step: decline the pending question, leave the unit in place, make a legal fight, or end the phase. The AI log says so. This is a safety net: such a plan is still a mistake in `ai.ts`, and the battle tests and the balance simulation still fail on it.
 - **Indicator.** The side panel shows “AI is thinking about its move…” while a decision is in flight (`store.aiThinking`).
 
 ## Sides, participants, controllers
