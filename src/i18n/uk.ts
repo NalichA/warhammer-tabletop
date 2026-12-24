@@ -4692,8 +4692,9 @@ const catalog: Catalog = {
   "🧭 Turn plan (the opponent is moving now)": "🧭 План ходу (зараз ходить противник)",
   "Optional: skip it to use the standard rosters.": "Необов’язково: пропустіть, щоб використати стандартні склади.",
   "Ready to start": "Готово до старту",
-  "⚠ The opponent’s turn is next, and their shooting endangers: {list}. Put them behind cover or out of range, or destroy the shooters first.": "⚠ Далі хід противника, і його стрільба загрожує: {list}. Відведіть їх за укриття або поза дальність чи спершу знищте стрільців.",
+  "The AI’s plan was against the rules, so it took a simpler legal action.": "План ШІ порушував правила, тому він обрав простішу дозволену дію.",
   "{unit} (~{fmt} wounds, it has {wounds})": "{unit} (~{fmt} ран, у загону {wounds})",
+  "⚠ The opponent’s turn is next, and their shooting endangers: {list}. Put them behind cover or out of range, or destroy the shooters first.": "⚠ Далі хід противника, і його стрільба загрожує: {list}. Відведіть їх за укриття або поза дальність чи спершу знищте стрільців.",
 }
 
 export default catalog
