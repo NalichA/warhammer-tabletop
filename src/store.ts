@@ -23,6 +23,7 @@ import { parseLayout } from './game/terrainLayout'
 import { FACTIONS, type Command, type ExplainLevel, type GameState, type PlayerId, type SecondaryId, type Terrain, type Vec } from './game/types'
 import { PHASE_HELP, type TutorialStart } from './ui/help'
 import { puzzleById } from './ui/puzzles'
+import { leftOut, parseMemory, remember, splitKnown, type ExamMemory } from './ui/examMemory'
 import { attackExam, chargeExam, distanceQuestion, katahNotes, TABLE_TIP, type ExamQuestion } from './ui/examQuestions'
 import { actionableUnits, canActNow } from './ui/guidance'
 import { quote, tr } from './i18n/index'
@@ -33,6 +34,7 @@ const SETTINGS_KEY = 'wh40k-training-settings'
 export const TUTORIAL_KEY = 'wh40k-training-tutorial'
 export const TERRAIN_KEY = 'wh40k-training-terrain'
 const LAYOUT_KEY = 'wh40k-training-layout'
+export const EXAM_KEY = 'wh40k-training-exam'
 
 /** Which side panels are expanded. Defaults depend on screen size (13″ laptops start compact). */
 export interface Layout {
@@ -167,8 +169,9 @@ interface Store {
   /** user photos per model profile (data URLs), kept only in this browser */
   customTokens: Record<string, string>
   /** tabletop mode: the attack waiting for the player's answers (`resolveQuiz` rolls it or drops it). `ai`: the opponent's
-   * attack on the player's unit, held until the player names their save; it is rolled either way */
-  quiz: { cmd: Command; questions: ExamQuestion[]; notes?: string[]; ai?: { envelope: CommandEnvelope; note: string } } | null
+   * attack on the player's unit, held until the player names their save; it is rolled either way. `known`: questions left
+   * out because the player knows the answers */
+  quiz: { cmd: Command; questions: ExamQuestion[]; known?: ExamQuestion[]; notes?: string[]; ai?: { envelope: CommandEnvelope; note: string } } | null
   /** the next dispatch of the quizzed attack goes through */
   quizPass: boolean
   /** tabletop mode: answers this battle and rules mistakes (illegal actions tried) */
@@ -177,7 +180,12 @@ interface Store {
   teach: { kind: 'error' | 'tip'; lines: string[] } | null
   /** `picks`: the answers by question key; a question with `patch` changes the command with its pick */
   resolveQuiz: (go: boolean, picks?: Record<string, number>) => void
-  answerExam: (right: boolean) => void
+  /** `key`: the question, for the memory of what the player knows (a checklist or a situation has none) */
+  answerExam: (right: boolean, key?: string) => void
+  /** answers the player gave right several times in a row: no longer asked (kept in this browser) */
+  examMemory: ExamMemory
+  /** ask everything again */
+  forgetExam: () => void
   /** tabletop mode: the phase checklists already shown (`gameId:round:side:phase`) */
   checkSeen: string[]
   /** tabletop mode with own dice: the command waiting for the player's dice, what they typed so far and the next handful.
@@ -416,6 +424,10 @@ export const useStore = create<Store>((set, get) => {
     const m = matchOf(game, get().match, settings.human)
     return controllerOf(m).type === 'ai' ? m : null
   }
+  const keepExam = (examMemory: ExamMemory) => {
+    saveToStorage(EXAM_KEY, JSON.stringify(examMemory))
+    set({ examMemory })
+  }
   /** Submit the AI's proposal (or force the end of the phase if it has none or seems stuck). */
   const noteAi = (text: string) => set({ aiNotes: [...get().aiNotes, { id: Date.now() + Math.random(), text }].slice(-30) })
   /** Roll a command with the dice the player typed. An attack that pauses for a re-roll keeps the unused ones for later. */
@@ -453,9 +465,10 @@ export const useStore = create<Store>((set, get) => {
     const cmd = env.command
     const { settings } = get()
     if (p && settings.tabletop && (cmd.type === 'shoot' || cmd.type === 'fight') && m.state.units.find((u) => u.id === cmd.targetId)?.owner === settings.human && validate(m.state, cmd).ok) {
-      const questions = attackExam(m.state, cmd).filter((q) => q.kind === 'save' || q.kind === 'damage')
-      if (questions.length) {
-        set({ quiz: { cmd, questions, ai: { envelope: env, note: p.decision.explanation } }, teach: null })
+      const { due: questions, known } = splitKnown(get().examMemory, attackExam(m.state, cmd).filter((q) => q.kind === 'save' || q.kind === 'damage'))
+      if (!questions.length) keepExam(leftOut(get().examMemory, known))
+      else {
+        set({ quiz: { cmd, questions, known, ai: { envelope: env, note: p.decision.explanation } }, teach: null })
         return true
       }
     }
@@ -500,6 +513,7 @@ export const useStore = create<Store>((set, get) => {
   quiz: null,
   quizPass: false,
   exam: { right: 0, asked: 0, slips: 0 },
+  examMemory: parseMemory(readStorage(EXAM_KEY)),
   teach: null,
   checkSeen: [],
   diceAsk: null,
@@ -779,9 +793,10 @@ export const useStore = create<Store>((set, get) => {
         // the eye test first: the target of a shot, or the nearest enemy of a charge
         const eyeOn = cmd.type === 'shoot' ? cmd.targetId : cmd.type === 'declareCharge' ? asked[0]?.key.split('|')[1] : undefined
         const eye = eyeOn ? distanceQuestion(game, cmd.unitId, eyeOn) : null
-        const questions = eye && asked.length ? [eye, ...asked] : asked
-        if (questions.length) {
-          set({ quiz: { cmd, questions, notes: katahNotes(game, cmd) }, teach: null })
+        const { due: questions, known } = splitKnown(get().examMemory, eye && asked.length ? [eye, ...asked] : asked)
+        // everything is known: the card still opens, with the numbers and one click to roll
+        if (questions.length || known.length) {
+          set({ quiz: { cmd, questions, known, notes: katahNotes(game, cmd) }, teach: null })
           return false
         }
       }
@@ -850,6 +865,7 @@ export const useStore = create<Store>((set, get) => {
 
   resolveQuiz: (go, picks = {}) => {
     const q = get().quiz
+    if (q?.known?.length && (go || q.ai)) keepExam(leftOut(get().examMemory, q.known))
     if (q?.ai) {
       // the opponent's attack is rolled whatever the answers were (a stale one is dropped: the AI decides again)
       set({ quiz: null })
@@ -863,8 +879,14 @@ export const useStore = create<Store>((set, get) => {
     set({ quiz: null, quizPass: go && !!q })
     if (go && q) get().dispatch(q.questions.reduce((c, x) => (x.patch && x.key in picks ? x.patch(c, picks[x.key]) : c), q.cmd))
   },
-  answerExam: (right) => {
+  forgetExam: () => {
+    keepExam({})
+    const quiz = get().quiz
+    if (quiz?.known?.length) set({ quiz: { ...quiz, questions: [...quiz.questions, ...quiz.known], known: [] } })
+  },
+  answerExam: (right, key) => {
     const e = get().exam
+    if (key) keepExam(remember(get().examMemory, key, right))
     set({ exam: { ...e, asked: e.asked + 1, right: e.right + (right ? 1 : 0) } })
   },
   closeTeach: () => set({ teach: null }),

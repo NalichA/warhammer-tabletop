@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useStore } from '../store'
 import { tr } from '../i18n/index'
-import { EXAM_OPTIONS, rollLabel, type ExamQuestion } from './examQuestions'
+import { EXAM_OPTIONS, NO_ROLL, rollLabel, type ExamKind, type ExamQuestion } from './examQuestions'
 import { phaseChecklist, type CheckItem } from './phaseChecklist'
 import type { DiceAsk } from '../game/dice/manual'
 import type { Puzzle, PuzzleQuestion } from './puzzleKit'
@@ -11,13 +11,32 @@ import { PHASE_NAME } from '../game/engine'
 /** Tabletop mode: before the dice, the player names the roll each step needs; every answer is checked and explained. */
 export function ExamPanel() {
   const quiz = useStore((s) => s.quiz)
-  return quiz ? <ExamInner key={quiz.questions.map((q) => q.key).join()} questions={quiz.questions} notes={quiz.notes ?? []} defending={!!quiz.ai} /> : null
+  return quiz ? <ExamInner key={JSON.stringify(quiz.cmd)} questions={quiz.questions} known={quiz.known ?? []} notes={quiz.notes ?? []} defending={!!quiz.ai} /> : null
 }
 
 /** The buttons of a question: its own choices, or the rolls of its kind. */
 const optionsOf = (q: ExamQuestion) => q.choices ?? EXAM_OPTIONS[q.kind].map((v) => ({ value: v, label: rollLabel(v, q.kind) }))
 
-function ExamInner({ questions, notes, defending }: { questions: ExamQuestion[]; notes: string[]; defending: boolean }) {
+/** What a known question was about, in one word: "to hit 4+". */
+const KIND_LABEL: Partial<Record<ExamKind, string>> = { hit: tr('to hit'), wound: tr('to wound'), save: tr('save|exam'), damage: tr('damage|exam') }
+const answerOf = (q: ExamQuestion) => optionsOf(q).find((o) => o.value === q.answer)?.label ?? ''
+
+/** The questions left out: their answers in a line, the full wording when opened. */
+function KnownAnswers({ known }: { known: ExamQuestion[] }) {
+  const forget = useStore((s) => s.forgetExam)
+  return (
+    <details className="mt-2 rounded border border-emerald-900 p-2 text-xs text-stone-300">
+      <summary className="cursor-pointer">{tr('✓ You know this already: {list}', { list: [...new Set(known.map((q) => (q.kind === 'save' && q.answer === NO_ROLL ? answerOf(q) : `${KIND_LABEL[q.kind]} ${answerOf(q)}`)))].join(' · ') })}</summary>
+      <ul className="mt-2 flex flex-col gap-1">
+        {known.map((q) => <li key={q.key}>{q.ask} <b className="text-emerald-300">{answerOf(q)}</b></li>)}
+      </ul>
+      <p className="mt-2 text-stone-400">{tr('Three right answers in a row and a question is no longer asked. It comes back once in a while, and after a mistake.')}</p>
+      <button className="btn mt-1 px-2 py-0.5 text-xs" onClick={forget}>{tr('Ask everything again')}</button>
+    </details>
+  )
+}
+
+function ExamInner({ questions, known, notes, defending }: { questions: ExamQuestion[]; known: ExamQuestion[]; notes: string[]; defending: boolean }) {
   const resolve = useStore((s) => s.resolveQuiz)
   const answer = useStore((s) => s.answerExam)
   const [picked, setPicked] = useState<Record<string, number>>({})
@@ -25,11 +44,11 @@ function ExamInner({ questions, notes, defending }: { questions: ExamQuestion[];
   const pick = (q: ExamQuestion, v: number) => {
     if (q.key in picked) return
     setPicked({ ...picked, [q.key]: v })
-    answer(v === q.answer)
+    answer(v === q.answer, q.key)
   }
   return (
     <section className="absolute bottom-16 left-1/2 z-[3] max-h-[70%] w-[min(94%,600px)] -translate-x-1/2 overflow-y-auto rounded-lg border border-sky-500 bg-stone-950/95 p-3 text-sm shadow-2xl" aria-label={tr('Exam before the roll')} role="region">
-      <div className="font-semibold text-sky-300">{defending ? tr('⚠ The opponent attacks your unit. At the table you roll the saves yourself: what do you need?') : tr('🎓 Before the roll: name what you need, as at the table')}</div>
+      <div className="font-semibold text-sky-300">{defending ? tr('⚠ The opponent attacks your unit. At the table you roll the saves yourself: what do you need?') : !questions.length ? tr('🎓 You know these numbers: check them and roll') : tr('🎓 Before the roll: name what you need, as at the table')}</div>
       {notes.map((n) => <p key={n} className="mt-1 rounded border border-amber-600 bg-amber-950/60 p-2 text-xs text-amber-200">🎓 {n}</p>)}
       <ol className="mt-2 flex flex-col gap-2">
         {questions.map((q) => {
@@ -53,13 +72,14 @@ function ExamInner({ questions, notes, defending }: { questions: ExamQuestion[];
               </div>
               {answered && (
                 <p className={`mt-1 text-xs ${got === q.answer ? 'text-emerald-300' : 'text-rose-300'}`}>
-                  {got === q.answer ? tr('✓ Right.') : tr('✗ Not quite: you need {answer}.', { answer: optionsOf(q).find((o) => o.value === q.answer)?.label ?? '' })} <span className="text-stone-300">{q.why}</span>
+                  {got === q.answer ? tr('✓ Right.') : tr('✗ Not quite: you need {answer}.', { answer: answerOf(q) })} <span className="text-stone-300">{q.why}</span>
                 </p>
               )}
             </li>
           )
         })}
       </ol>
+      {known.length > 0 && <KnownAnswers known={known} />}
       <div className="mt-3 flex items-center gap-2">
         <button className="btn btn-primary" disabled={!done} onClick={() => resolve(true, picked)} autoFocus>{tr('🎲 Roll the dice')}</button>
         {!defending && <button className="btn" onClick={() => resolve(false)}>{tr('✕ Another target')}</button>}
