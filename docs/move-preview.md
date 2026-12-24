@@ -35,7 +35,7 @@ The check is `idleGuns` in `src/game/movePreview.ts`, and the text is `idleGunsW
 
 ## Leaving the Movement phase: units left under fire
 
-The same button also names the units that the opponent's shooting could destroy in their next turn: every enemy unit makes its normal move straight at the unit, and all of them shoot at it. A unit is named when that takes all of its wounds on average, and a transport with a unit inside from half of its wounds. Up to two are described, the most endangered first, and the rest are counted. The question comes back only when the list of units changes.
+The same button also names the units that the opponent's shooting could destroy in their next turn: every enemy unit makes its normal move straight at the unit, and all of them shoot at it. A unit is named when that takes all of its wounds on average, and a transport with a unit inside from half of its wounds. Up to two are named with the expected and their own wounds, the most endangered first, and the rest are counted. The question comes back only when the list of units changes.
 
 - A charge alone does not name a unit: mid-battle one can reach almost everybody.
 - Units in combat are left out, and so is the last turn of the battle.

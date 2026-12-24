@@ -4692,7 +4692,8 @@ const catalog: Catalog = {
   "🧭 Turn plan (the opponent is moving now)": "🧭 План хода (сейчас ходит противник)",
   "Optional: skip it to use the standard rosters.": "Необязательно: пропустите, чтобы использовать стандартные составы.",
   "Ready to start": "Готово к старту",
-  "⚠ The opponent’s turn is next, and these units may not survive it. {list} Put them behind cover or out of range, or destroy the shooters first; a move already made can be taken back with “↶ Undo”.": "⚠ Дальше ход противника, и эти отряды могут его не пережить. {list} Поставьте их за укрытие или вне дальности либо сначала уничтожьте стрелков; сделанный ход можно вернуть кнопкой «↶ Отменить».",
+  "⚠ The opponent’s turn is next, and their shooting endangers: {list}. Put them behind cover or out of range, or destroy the shooters first.": "⚠ Дальше ход противника, и его стрельба угрожает: {list}. Отведите их за укрытие или вне дальности либо сначала уничтожьте стрелков.",
+  "{unit} (~{fmt} wounds, it has {wounds})": "{unit} (~{fmt} ран, у отряда {wounds})",
 }
 
 export default catalog

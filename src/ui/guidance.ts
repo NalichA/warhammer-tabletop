@@ -2,7 +2,7 @@ import { FACTION_NAME } from '../game/data/datasheets'
 import { actor, hyperPending, moveAllowance, moveCommand, PHASE_NAME, stratagemActions, unitActions, validate, type MoveOptions } from '../game/engine'
 import { STRATAGEMS } from '../game/rules/stratagems'
 import { alive, enemiesOf, findUnit, fmt, isDestroyed, isEngaged, unitsOf } from '../game/gameState'
-import { exposedUnits, riskText } from '../game/deploymentAdvice'
+import { exposedUnits, riskName } from '../game/deploymentAdvice'
 import { idleGuns } from '../game/movePreview'
 import { deploymentIssues, deploymentProblem } from '../game/rules/deployment'
 import { dist } from '../game/geometry/geometry'
@@ -102,11 +102,10 @@ export function exposedWarning(s: GameState, human: PlayerId): { key: string; te
   if (s.phase !== 'movement' || actor(s) !== human || s.winner || !ok(s, { type: 'endPhase' })) return null
   const risks = exposedUnits(s, human)
   if (!risks.length) return null
-  const list = risks.slice(0, EXPOSED_NAMED).map(riskText)
-  if (risks.length > EXPOSED_NAMED) list.push(tr('More units at risk: {count}.', { count: risks.length - EXPOSED_NAMED }))
+  const list = risks.slice(0, EXPOSED_NAMED).map((r) => tr('{unit} (~{fmt} wounds, it has {wounds})', { unit: riskName(r), fmt: Math.round(r.dmg), wounds: r.wounds })).join(', ') + (risks.length > EXPOSED_NAMED ? ` +${risks.length - EXPOSED_NAMED}` : '')
   return {
     key: risks.map((r) => r.unitId).join(),
-    text: tr('⚠ The opponent’s turn is next, and these units may not survive it. {list} Put them behind cover or out of range, or destroy the shooters first; a move already made can be taken back with “↶ Undo”.', { list: list.join(' ') }),
+    text: tr('⚠ The opponent’s turn is next, and their shooting endangers: {list}. Put them behind cover or out of range, or destroy the shooters first.', { list }),
   }
 }
 

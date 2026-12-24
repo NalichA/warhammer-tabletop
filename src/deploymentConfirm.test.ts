@@ -74,7 +74,7 @@ describe('leaving the Movement phase', () => {
     const { s, id } = moving(26, 8)
     const w = exposedWarning(s, me)!
     expect(w.key).toBe(id)
-    expect(w.text).toContain(`«${s.units.find((u) => u.id === id)!.name}»: вся стрельба по нему снимет`)
+    expect(w.text).toContain(`«${s.units.find((u) => u.id === id)!.name}» (~`)
     expect(exposedWarning(moving(27, 8).s, me)!.key).toBe(id)
   })
 

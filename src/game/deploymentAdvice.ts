@@ -82,14 +82,8 @@ export function deploymentRisks(s: GameState, player: PlayerId): DeploymentRisk[
 
 const names = (list: string[]) => list.slice(0, 2).map(quote).join(', ') + (list.length > 2 ? ` +${list.length - 2}` : '')
 
-/** One line about a unit: who can do what to it. */
-export function riskText(r: DeploymentRisk): string {
-  const unit = r.inside.length ? tr('{transport} with {list} inside', { transport: quote(r.name), list: names(r.inside) }) : quote(r.name)
-  const parts: string[] = []
-  if (r.shooters.length) parts.push(tr('all shooting at it takes ~{fmt} wounds, the unit has {wounds} ({list})', { fmt: Math.round(r.dmg), wounds: r.wounds, list: names(r.shooters) }))
-  if (r.chargers.length) parts.push(tr('a charge will probably reach it ({list})', { list: names(r.chargers) }))
-  return `${unit}: ${parts.join('; ')}.`
-}
+/** The unit's name, with who is inside for a transport. */
+export const riskName = (r: DeploymentRisk) => (r.inside.length ? tr('{transport} with {list} inside', { transport: quote(r.name), list: names(r.inside) }) : quote(r.name))
 
 /**
  * End of the Movement phase: the units the enemy's shooting could destroy in the coming turn, worst first. A charge
@@ -105,7 +99,12 @@ export function exposedUnits(s: GameState, player: PlayerId): DeploymentRisk[] {
 export function deploymentWarning(s: GameState, player: PlayerId): { unitId: string; why: string[] } | null {
   const risks = deploymentRisks(s, player)
   if (!risks.length) return null
-  const why = risks.slice(0, NAMED).map(riskText)
+  const why = risks.slice(0, NAMED).map((r) => {
+    const parts: string[] = []
+    if (r.shooters.length) parts.push(tr('all shooting at it takes ~{fmt} wounds, the unit has {wounds} ({list})', { fmt: Math.round(r.dmg), wounds: r.wounds, list: names(r.shooters) }))
+    if (r.chargers.length) parts.push(tr('a charge will probably reach it ({list})', { list: names(r.chargers) }))
+    return `${riskName(r)}: ${parts.join('; ')}.`
+  })
   if (risks.length > NAMED) why.push(tr('More units at risk: {count}.', { count: risks.length - NAMED }))
   return { unitId: risks[0].unitId, why }
 }
