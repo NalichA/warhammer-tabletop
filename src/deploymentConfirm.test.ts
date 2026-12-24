@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { battle, column, place } from './game/__tests__/helpers'
 import { composeUnit } from './game/army/armyList'
-import { deploymentRisks, deploymentWarning } from './game/deploymentAdvice'
+import { deploymentRisks, deploymentWarning, exposedUnits } from './game/deploymentAdvice'
 import { newUnit } from './game/gameState'
 import { embark } from './game/rules/transports'
 import type { Vec } from './game/types'
 import { useStore } from './store'
+import { exposedWarning } from './ui/guidance'
 
 // Units set up where the enemy destroys them before they do anything: the start of the battle asks first now.
 
@@ -58,6 +59,44 @@ describe('deploymentRisks', () => {
     }
     expect(risk(false)).toEqual([])
     expect(risk(true)[0]).toMatchObject({ unitId: 'sd', inside: [expect.any(String)] })
+  })
+})
+
+describe('leaving the Movement phase', () => {
+  const me = 'adeptus_mechanicus'
+  const moving = (gap: number, squads: number) => {
+    const { s, id } = facing(gap, squads)
+    s.phase = 'movement'
+    return { s, id }
+  }
+
+  it('names the units the enemy can shoot down next turn, and keys the warning by unit', () => {
+    const { s, id } = moving(26, 8)
+    const w = exposedWarning(s, me)!
+    expect(w.key).toBe(id)
+    expect(w.text).toContain(`«${s.units.find((u) => u.id === id)!.name}»: вся стрельба по нему снимет`)
+    expect(exposedWarning(moving(27, 8).s, me)!.key).toBe(id)
+  })
+
+  it('says nothing when only a charge threatens the unit, in combat, in another phase or in the opponent’s turn', () => {
+    const near = moving(14, 1).s
+    expect(deploymentRisks(near, me)[0]).toMatchObject({ shotDown: false })
+    expect(exposedWarning(near, me)).toBeNull()
+
+    const { s } = moving(26, 8)
+    expect(exposedWarning(s, 'marines')).toBeNull()
+    expect(exposedWarning({ ...s, phase: 'shooting' }, me)).toBeNull()
+    s.units.push(newUnit('close', 'intercessors', 'marines', 'Close', composeUnit('intercessors', 5).map((p, k) => [p, { x: 12, y: 12 + 1.5 * k }])))
+    expect(exposedUnits(s, me)).toEqual([])
+  })
+
+  it('says nothing when no enemy turn follows', () => {
+    const { s } = moving(26, 8)
+    s.round = s.maxRounds
+    s.firstPlayer = 'marines'
+    expect(exposedUnits(s, me)).toEqual([])
+    s.firstPlayer = me
+    expect(exposedUnits(s, me)).toHaveLength(1)
   })
 })
 
