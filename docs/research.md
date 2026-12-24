@@ -64,7 +64,7 @@ A search snippet gave the Lieutenant **T4**, but the datasheet page itself says 
 | Hit roll: unmodified 1 fails, 6 is a critical hit | Implemented |
 | BS/WS limits: not 1+ or 7+ | Implemented |
 | Hit-roll modifier cap of ±1 | **Approximation** (the cap rule wasn't readable) |
-| Wound table (2+/3+/4+/5+/6+); saves with AP and invulnerable; per-wound damage with excess lost; allocation to wounded models first, characters last | Implemented. The owner's free choice of allocation order is automated: wounded first, then fewest-W models, characters last. |
+| Wound table (2+/3+/4+/5+/6+); saves with AP and invulnerable; per-wound damage with excess lost; allocation to wounded models first, characters last | Implemented. The owner's free choice of allocation order is automated: wounded first, then fewest-W models, characters last. Between equal models it takes one whose loss keeps the unit linked together, so that fewer are lost to broken coherency at the end of the turn. The defender decides here (05.03–05.04), and no rule found ties the choice to coherency (Wahapedia's transcription, read 2026-12-24; these sections were read in summary only). |
 | Weapon abilities: Rapid Fire, Heavy, Assault, Close-quarters (pistols; engaged units shoot only CQ weapons at engaged enemies), Blast, Lethal Hits (non-Monster/Vehicle), Hazardous (1–2 = 1 mortal wound) | Implemented |
 | Torrent, Devastating Wounds | Data fields only; no weapon in the box uses them |
 | Cleave X | **Approximation:** +X attacks per 5 models in the target unit. The definition wasn't readable, so this follows the "melee Blast" description in reviews. |
