@@ -1,7 +1,7 @@
 import { expectedGroupDamage } from './ai/ai'
 import { shootPlan } from './engine'
 import { dist } from './geometry/geometry'
-import { alive, enemiesOf, profileOf, unitDistance, unitsOf, weaponsOf } from './gameState'
+import { alive, enemiesOf, isEngaged, profileOf, unitDistance, unitsOf, weaponsOf } from './gameState'
 import { chargeChance } from './movePreview'
 import { passengersOf } from './rules/transports'
 import type { GameState, PlayerId, UnitState } from './types'
@@ -30,6 +30,8 @@ export interface DeploymentRisk {
   /** expected wounds from all enemies that reach the unit with their shooting, and who they are, strongest first */
   dmg: number
   shooters: string[]
+  /** that shooting is enough to name the unit (LOST_SHARE); otherwise only a charge threatens it */
+  shotDown: boolean
   /** enemies that will probably reach it with a charge */
   chargers: string[]
   /** units inside, for a transport */
@@ -71,24 +73,37 @@ export function deploymentRisks(s: GameState, player: PlayerId): DeploymentRisk[
     shooters.sort((a, b) => b.dmg - a.dmg)
     const dmg = shooters.reduce((a, r) => a + r.dmg, 0)
     const inside = passengersOf(s, u.id).map((x) => x.name)
-    if (dmg < wounds(u) * (inside.length ? LOST_SHARE_LOADED : LOST_SHARE) && !chargers.length) continue
-    out.push({ unitId: u.id, name: u.name, wounds: wounds(u), dmg, shooters: shooters.map((r) => r.name), chargers, inside })
+    const shotDown = dmg >= wounds(u) * (inside.length ? LOST_SHARE_LOADED : LOST_SHARE)
+    if (!shotDown && !chargers.length) continue
+    out.push({ unitId: u.id, shotDown, name: u.name, wounds: wounds(u), dmg, shooters: shooters.map((r) => r.name), chargers, inside })
   }
   return out.sort((a, b) => b.dmg / b.wounds - a.dmg / a.wounds)
 }
 
 const names = (list: string[]) => list.slice(0, 2).map(quote).join(', ') + (list.length > 2 ? ` +${list.length - 2}` : '')
 
+/** The unit's name, with who is inside for a transport. */
+export const riskName = (r: DeploymentRisk) => (r.inside.length ? tr('{transport} with {list} inside', { transport: quote(r.name), list: names(r.inside) }) : quote(r.name))
+
+/**
+ * End of the Movement phase: the units the enemy's shooting could destroy in the coming turn, worst first. A charge
+ * alone does not count: mid-battle one can reach nearly every unit. Units in combat are left out (they cannot be shot
+ * at freely, and moving them is another question), and so is the end of the battle, when no enemy turn follows.
+ */
+export function exposedUnits(s: GameState, player: PlayerId): DeploymentRisk[] {
+  if (s.round >= s.maxRounds && player !== s.firstPlayer) return []
+  return deploymentRisks(s, player).filter((r) => r.shotDown && !isEngaged(s, s.units.find((u) => u.id === r.unitId)!))
+}
+
 /** The dialog before the battle: what may happen to whom, or null when nothing stands out. */
 export function deploymentWarning(s: GameState, player: PlayerId): { unitId: string; why: string[] } | null {
   const risks = deploymentRisks(s, player)
   if (!risks.length) return null
   const why = risks.slice(0, NAMED).map((r) => {
-    const unit = r.inside.length ? tr('{transport} with {list} inside', { transport: quote(r.name), list: names(r.inside) }) : quote(r.name)
     const parts: string[] = []
     if (r.shooters.length) parts.push(tr('all shooting at it takes ~{fmt} wounds, the unit has {wounds} ({list})', { fmt: Math.round(r.dmg), wounds: r.wounds, list: names(r.shooters) }))
     if (r.chargers.length) parts.push(tr('a charge will probably reach it ({list})', { list: names(r.chargers) }))
-    return `${unit}: ${parts.join('; ')}.`
+    return `${riskName(r)}: ${parts.join('; ')}.`
   })
   if (risks.length > NAMED) why.push(tr('More units at risk: {count}.', { count: risks.length - NAMED }))
   return { unitId: risks[0].unitId, why }

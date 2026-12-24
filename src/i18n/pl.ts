@@ -4913,6 +4913,9 @@ const catalog: Catalog = {
   "🧭 Turn plan (the opponent is moving now)": "🧭 Plan tury (teraz rusza się przeciwnik)",
   "Optional: skip it to use the standard rosters.": "Opcjonalnie: pomiń, aby użyć standardowych składów.",
   "Ready to start": "Gotowe do startu",
+  "The AI’s plan was against the rules, so it took a simpler legal action.": "Plan SI był niezgodny z zasadami, więc wybrała ona prostszą dozwoloną akcję.",
+  "{unit} (~{fmt} wounds, it has {wounds})": "{unit} (~{fmt} ran, oddział ma {wounds})",
+  "⚠ The opponent’s turn is next, and their shooting endangers: {list}. Put them behind cover or out of range, or destroy the shooters first.": "⚠ Teraz tura przeciwnika, a jego strzelanie zagraża: {list}. Ustaw je za osłoną lub poza zasięgiem albo najpierw zniszcz strzelców.",
 }
 
 export default catalog
