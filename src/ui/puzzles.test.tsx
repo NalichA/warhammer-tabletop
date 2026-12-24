@@ -4,9 +4,13 @@ import { deserialize, readStorage } from '../game/persistence'
 import { AUTOSAVE_KEY, useStore } from '../store'
 import { boardHints } from './aids'
 import { PuzzleCard } from './Exam'
+import { woundTarget } from '../game/combat/attack'
+import { profileOf } from '../game/gameState'
+import { validate } from '../game/engine'
 import { PUZZLES, puzzleById } from './puzzles'
+import { landed, MECHANICUS_PUZZLES } from './puzzlesMechanicus'
 
-describe('situations against the Necrons', () => {
+describe('situations', () => {
   it('every situation builds a position with a question the advisors can answer', () => {
     for (const p of PUZZLES) {
       const s = p.build()
@@ -37,6 +41,52 @@ describe('situations against the Necrons', () => {
     expect(screen.getByText('✓ Верно.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Играть дальше с этой позиции' }))
     expect(useStore.getState().puzzle).toBeNull()
+  })
+})
+
+describe('situations of the Adeptus Mechanicus', () => {
+  const ask = (id: string) => {
+    const s = puzzleById(id)!.build()
+    const q = puzzleById(id)!.question(s)
+    return { s, q, best: q.options.find((o) => o.value === q.answer)!.label }
+  }
+
+  it('the whole unit should see the target, not a part of it', () => {
+    const { q } = ask('firingLine')
+    expect(q.answer).toBe(2)
+    expect(q.why[1]).toContain('могут 5 из 10')
+    expect(q.why[2]).toContain('могут 10 из 10')
+  })
+
+  it('galvanic rifles go into infantry in the open, not into the Dreadnought', () => {
+    const { s, best } = ask('galvanic')
+    expect(best).toBe(s.units.find((u) => u.datasheetId === 'assaultIntercessors')!.name)
+    // the explanation names these numbers
+    expect(profileOf(s.units.find((u) => u.datasheetId === 'redemptor')!.models[0]).t).toBe(10)
+    expect(woundTarget(4, 10)).toBe(6)
+  })
+
+  it('the Vanguard get out behind the ruin, and both places are legal', () => {
+    const { s, q } = ask('landing')
+    expect(q.answer).toBe(1)
+    const v = s.embarked![0]
+    for (const side of ['open', 'covered'] as const) {
+      const positions = Object.fromEntries(v.models.map((m, i) => [m.id, landed(side)[i]]))
+      expect(validate(s, { type: 'disembark', unitId: v.id, positions }), side).toEqual({ ok: true })
+    }
+  })
+
+  it('Overwatch is for the flamers', () => {
+    const { s, best } = ask('overwatch')
+    expect(best).toBe(s.units.find((u) => u.datasheetId === 'destroyers')!.name)
+  })
+
+  it('is played by the Mechanicus against the Space Marines', () => {
+    for (const p of MECHANICUS_PUZZLES) {
+      useStore.getState().startPuzzle(p.id)
+      expect(useStore.getState().settings, p.id).toMatchObject({ human: 'adeptus_mechanicus', opponent: 'marines', tabletop: true })
+    }
+    useStore.getState().quit()
   })
 })
 

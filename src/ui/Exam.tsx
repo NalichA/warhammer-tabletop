@@ -4,7 +4,8 @@ import { tr } from '../i18n/index'
 import { EXAM_OPTIONS, rollLabel, type ExamQuestion } from './examQuestions'
 import { phaseChecklist, type CheckItem } from './phaseChecklist'
 import type { DiceAsk } from '../game/dice/manual'
-import { PUZZLES, puzzleById, type Puzzle, type PuzzleQuestion } from './puzzles'
+import type { Puzzle, PuzzleQuestion } from './puzzleKit'
+import { PUZZLES, puzzleById } from './puzzles'
 import { PHASE_NAME } from '../game/engine'
 
 /** Tabletop mode: before the dice, the player names the roll each step needs; every answer is checked and explained. */
@@ -199,7 +200,7 @@ function DiceInner({ ask, ai }: { ask: DiceAsk; ai: boolean }) {
   )
 }
 
-/** A situation against the Necrons: the question over the position, then why, then play on or the next one. */
+/** A situation: the question over the position, then why, then play on or the next one. */
 export function PuzzleCard() {
   const puzzle = useStore((s) => s.puzzle)
   const game = useStore((s) => s.game)

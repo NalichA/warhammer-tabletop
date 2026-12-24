@@ -27,6 +27,7 @@ import { casualties, moveSeconds, reducedMotion, type Casualty } from '../view/a
 import { dragZoneNotes, vengeanceLinks, withDraft, zoneBadges, zoneShapes, type ZoneShape, type ZoneTone } from '../view/zones'
 import { zonesOf } from '../game/rules/zones'
 import { DicePanel, ExamPanel, PhaseChecklist, PuzzleCard, TeacherCard } from './Exam'
+import { puzzleById } from './puzzles'
 import { boardHints, hintsOn, useAids } from './aids'
 
 /** Colours of ability zones: a bonus, a penalty, an explosion. */
@@ -941,13 +942,17 @@ function BoardLayers({ game, view, tilt, stageRef, setHover, sight, hoverUnitId,
   const profileIds = [...new Set(game.units.flatMap((u) => u.models.map((m) => m.profileId)))]
   const imageUrls = profileIds.map((id) => tokenImageFor(id, customTokens)).filter((x): x is string => !!x)
   const images = useImages(imageUrls)
+  const inSituation = useStore((s) => !!s.puzzle)
+  const spots = useStore((s) => (s.puzzle ? puzzleById(s.puzzle.id)?.spots : undefined))
 
   // casualties stay on the table as ghosts and fall one after another (see CasualtyGhost)
   const [seen, setSeen] = useState(game)
   const [ghosts, setGhosts] = useState<Casualty[]>([])
   if (seen !== game) {
     setSeen(game)
-    const dead = reducedMotion() ? [] : casualties(seen, game)
+    // a situation is a new position: nobody of the one before it falls on it
+    if (inSituation) setGhosts([])
+    const dead = reducedMotion() || inSituation ? [] : casualties(seen, game)
     if (dead.length) setGhosts((g) => [...g, ...dead])
   }
 
@@ -1241,6 +1246,13 @@ function BoardLayers({ game, view, tilt, stageRef, setHover, sight, hoverUnitId,
         {badgeNodes}
         {ghosts.map((c) => <CasualtyGhost key={c.model.id} c={c} flip={sidesOf(game)[1] === c.owner && !customTokens[c.model.profileId]} img={images[tokenImageFor(c.model.profileId, customTokens) ?? '']} lift={tilt ? TOKEN_LIFT : 0} setGhosts={setGhosts} />)}
         {measureNode}
+        {/* the places the open question names */}
+        {spots?.map((x) => (
+          <Group key={x.label} x={x.at.x} y={x.at.y} listening={false}>
+            <Circle radius={0.6} fill="#1c1917" stroke="#fbbf24" strokeWidth={0.1} />
+            <Text text={x.label} fontSize={0.8} fontStyle="bold" fill="#fbbf24" x={-0.6} y={-0.38} width={1.2} align="center" />
+          </Group>
+        ))}
       </Layer>
     </>
   )

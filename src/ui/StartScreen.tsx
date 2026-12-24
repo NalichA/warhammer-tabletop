@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { PUZZLES } from './puzzles'
+import { CUSTODES_PUZZLES } from './puzzles'
+import { MECHANICUS_PUZZLES } from './puzzlesMechanicus'
 import { openOnlineMenu } from '../multiplayer/session'
 import { FACTION_STYLE, tokenImageFor } from '../assets/manifest'
 import { FACTION_NAME } from '../game/data/datasheets'
@@ -322,10 +323,14 @@ export function StartScreen() {
                     <span>{tr('Load a save')}</span>
                   </button>
                 </nav>
-                <h2 className="mt-10 mb-2 text-xs tracking-widest text-stone-500 uppercase">{plain(tr('🧩 Situations: Custodes against Necrons'))}</h2>
+                {[{ title: tr('🧩 Situations: Custodes against Necrons'), list: CUSTODES_PUZZLES }, { title: tr('🧩 Situations: Mechanicus against Space Marines'), list: MECHANICUS_PUZZLES }].map((g, i) => (
+                <section key={g.title}>
+                <h2 className={`${i ? 'mt-6' : 'mt-10'} mb-2 text-xs tracking-widest text-stone-500 uppercase`}>{plain(g.title)}</h2>
                 <ol className="list-decimal pl-5 text-sm marker:text-stone-500">
-                  {PUZZLES.map((p) => <li key={p.id}><button className="cursor-pointer py-1 text-left text-stone-300 hover:text-yellow-400" onClick={() => st.startPuzzle(p.id)}>{p.title}</button></li>)}
+                  {g.list.map((p) => <li key={p.id}><button className="cursor-pointer py-1 text-left text-stone-300 hover:text-yellow-400" onClick={() => st.startPuzzle(p.id)}>{p.title}</button></li>)}
                 </ol>
+                </section>
+                ))}
               </div>
               <TablePreview />
             </div>

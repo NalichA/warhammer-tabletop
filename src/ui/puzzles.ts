@@ -1,14 +1,13 @@
 import type { ArmyList } from '../game/army/armyList'
 import { chargeForecast, forecastLine } from '../game/chargeAdvice'
-import { seededRoller } from '../game/dice/dice'
-import { startGame } from '../game/engine'
-import { alive, profileOf } from '../game/gameState'
+import { alive } from '../game/gameState'
 import { rect } from '../game/geometry/geometry'
 import { saveTarget } from '../game/combat/attack'
-import { scenarioById } from '../game/scenarios/scenarios'
 import { adviceLine, shotAdvice } from '../game/shotAdvice'
-import type { GameState, Phase, UnitState, Vec } from '../game/types'
+import type { GameState, Phase } from '../game/types'
 import { tr } from '../i18n/index'
+import { block, byId, position, put, type Puzzle } from './puzzleKit'
+import { MECHANICUS_PUZZLES } from './puzzlesMechanicus'
 
 // Situations against the Necrons: a position from the player's own match-up (their Custodes list against a 1200-point
 // Necron list) and one decision. The answer comes from the same advisors the game uses (shot advice, the charge
@@ -38,63 +37,15 @@ export const NECRONS_1200: ArmyList = { limit: 1500, units: [
   { datasheetId: 'doomsdayArk', size: 1 },
 ] }
 
-export interface PuzzleQuestion {
-  ask: string
-  options: { value: number; label: string }[]
-  answer: number
-  /** why, one line per option or reason */
-  why: string[]
-}
+const SIDES = { human: 'adeptus_custodes', opponent: 'necrons' } as const
+const base = (phase: Phase, place: (s: GameState) => void) => position(SIDES, { adeptus_custodes: MY_CUSTODES, necrons: NECRONS_1200 }, phase, place)
 
-export interface Puzzle {
-  id: string
-  title: string
-  /** what is going on, for the player */
-  setup: string
-  build: () => GameState
-  question: (s: GameState) => PuzzleQuestion
-}
-
-/** A block of `n` positions, `cols` per row, 1.8″ apart: a unit standing in formation from (x, y). */
-const block = (x: number, y: number, n: number, cols = 5, gap = 1.8): Vec[] => Array.from({ length: n }, (_, i) => ({ x: x + (i % cols) * gap, y: y + Math.floor(i / cols) * gap }))
-
-const byId = (s: GameState, owner: string, datasheetId: string, nth = 0) => s.units.filter((u) => u.owner === owner && u.datasheetId === datasheetId)[nth]
-
-/** The match-up on the 60×44 board, started, with every unit off the table until the puzzle places it. */
-function base(phase: Phase, place: (s: GameState) => void): GameState {
-  const built = scenarioById('strike-force').build(['adeptus_custodes', 'necrons'], { adeptus_custodes: MY_CUSTODES, necrons: NECRONS_1200 }, undefined,
-    { mapId: 'hammerAnvil', layoutId: 'A', primary: 'training', secondaries: 'none' })
-  const s = startGame(built, seededRoller(1))
-  s.terrain = []
-  for (const u of s.units) for (const m of u.models) m.destroyed = true
-  place(s)
-  s.round = 2
-  s.firstPlayer = 'adeptus_custodes'
-  s.activePlayer = 'adeptus_custodes'
-  s.phase = phase
-  s.players.adeptus_custodes.cp = 3
-  s.players.necrons.cp = 3
-  s.log = []
-  s.diceLog = []
-  return s
-}
-
-/** Put a unit's models back on the table at these spots. */
-function put(u: UnitState | undefined, spots: Vec[]) {
-  if (!u) return
-  u.models.forEach((m, i) => {
-    if (!spots[i]) return
-    m.pos = spots[i]
-    m.destroyed = false
-    m.wounds = profileOf(m).w
-  })
-}
-
-export const PUZZLES: Puzzle[] = [
+export const CUSTODES_PUZZLES: Puzzle[] = [
   {
     id: 'lances',
     title: tr('Verutum lances: whom to shoot?'),
     setup: tr('Your Venatari have landed. In range: the Necron Warriors, the Immortals and the Doomsday Ark. Three shots of S10 AP−2 D3.'),
+    sides: SIDES,
     build: () => base('shooting', (s) => {
       put(byId(s, 'adeptus_custodes', 'venatari'), block(20, 20, 3, 3))
       put(byId(s, 'necrons', 'necronWarriors'), block(31, 10, 20))
@@ -119,6 +70,7 @@ export const PUZZLES: Puzzle[] = [
     id: 'charge',
     title: tr('Custodian Guard with the Captain: whom to charge?'),
     setup: tr('Your Custodian Guard with the Shield-Captain stand between the Overlord’s Warriors and the Lychguard. Both are within reach of a charge.'),
+    sides: SIDES,
     build: () => base('charge', (s) => {
       const guard = byId(s, 'adeptus_custodes', 'custodianGuard')
       put(guard, [{ x: 22, y: 20 }, { x: 22, y: 21.8 }, { x: 22, y: 23.6 }, { x: 20.4, y: 21.8 }])
@@ -145,6 +97,7 @@ export const PUZZLES: Puzzle[] = [
     id: 'auramite',
     title: tr('In Auramite Clad: is it worth 1 CP?'),
     setup: tr('The Immortals shoot your Custodian Guard: gauss blasters, AP−1. You have 3 CP.'),
+    sides: SIDES,
     build: () => base('shooting', (s) => {
       put(byId(s, 'adeptus_custodes', 'custodianGuard', 1), block(20, 20, 3, 3))
       put(byId(s, 'necrons', 'immortals', 1), block(34, 18, 5))
@@ -172,6 +125,7 @@ export const PUZZLES: Puzzle[] = [
     id: 'deepstrike',
     title: tr('Deep Strike: where do the Venatari land?'),
     setup: tr('Your Venatari arrive from reserve at the end of your Movement phase. The Doomsday Ark stands behind its Warriors.'),
+    sides: SIDES,
     build: () => base('movement', (s) => {
       put(byId(s, 'necrons', 'doomsdayArk'), [{ x: 40, y: 22 }])
       put(byId(s, 'necrons', 'necronWarriors'), block(32, 16, 20))
@@ -198,5 +152,8 @@ export const PUZZLES: Puzzle[] = [
     }),
   },
 ]
+
+/** The menu's order: the situations of one army follow each other. */
+export const PUZZLES: Puzzle[] = [...CUSTODES_PUZZLES, ...MECHANICUS_PUZZLES]
 
 export const puzzleById = (id: string) => PUZZLES.find((p) => p.id === id)

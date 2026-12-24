@@ -879,7 +879,7 @@ export const useStore = create<Store>((set, get) => {
     if (!p || get().shared) return
     const game = p.build()
     const own = ownSettings()
-    const settings = normalizeSettings({ ...own, human: 'adeptus_custodes', opponent: 'necrons', scenarioId: 'strike-force', tabletop: true })
+    const settings = normalizeSettings({ ...own, ...p.sides, scenarioId: 'strike-force', tabletop: true })
     const match = createMatch(game, soloAssignments(settings.human, settings.opponent), { gameId: newGameId(game.rng) })
     set({ game, match, settings, puzzle: { id }, practice: { id, settings: own }, selectedUnitId: autoSelect(game, null, settings.human, null), draft: {}, history: [], aiNotes: [], message: null, deploying: null, deployHistory: [], review: null, aimTargetId: null, tutorialStart: tutorialStartOf(game), aiActionsThisTurn: 0, quiz: null, teach: null, diceAsk: null, diceCarry: null })
   },
