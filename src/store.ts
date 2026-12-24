@@ -7,6 +7,7 @@ import { chargeWarning } from './game/chargeAdvice'
 import { aiEmbark, carryProblem, disembarkSpot, embark, emptyDedicated, leaveBeforeBattle } from './game/rules/transports'
 import { aiReserves, arrivalSpot, fromReserve, reserveProblem, toReserve } from './game/rules/reserves'
 import { decideAsync } from './game/ai/aiClient'
+import { legalCommand } from './game/ai/legal'
 import { seededRoller, type DieKind, type Roller } from './game/dice/dice'
 import { manualRoller, missingDice, type DiceAsk, type DiceQueues } from './game/dice/manual'
 import { actor, apply, startGame, validate, type MoveOptions } from './game/engine'
@@ -56,6 +57,8 @@ function loadLayout(): Layout {
 export const MP_SAVE_KEY = 'wh40k-training-mp-save'
 export const TOKENS_KEY = 'wh40k-training-tokens'
 const MAX_AI_ACTIONS_PER_TURN = 150
+/** Shown for an AI action that replaced a plan the engine refused (ai/legal.ts). */
+const PLAN_REFUSED = tr('The AI’s plan was against the rules, so it took a simpler legal action.')
 export const AI_STEP_MS = 550
 /** the pause between decisions while a decided battle plays itself out */
 export const PLAY_OUT_MS = 80
@@ -457,28 +460,27 @@ export const useStore = create<Store>((set, get) => {
     return Object.keys(queues).length ? rollTyped(m, env, kinds, queues, note) : null
   }
   const applyAiProposal = (m: MatchState, p: { envelope: CommandEnvelope; decision: AiDecision } | null): boolean => {
-    let env = p?.envelope
-    if (!env || get().aiActionsThisTurn >= MAX_AI_ACTIONS_PER_TURN) {
-      // safeguard against loops: force the phase to end if allowed (still through the same pipeline)
-      env = nextEnvelope(m, controllerOf(m).playerId, { type: 'endPhase' })
-      if (!validate(m.state, env.command).ok) return false
-    }
+    // safeguard against loops: past the limit the phase is ended; a plan the engine refuses gets a legal substitute
+    const planned: Command = p && get().aiActionsThisTurn < MAX_AI_ACTIONS_PER_TURN ? p.envelope.command : { type: 'endPhase' }
+    const cmd = legalCommand(m.state, planned)
+    if (!cmd) return false
+    const env = p?.envelope.command === cmd ? p.envelope : nextEnvelope(m, controllerOf(m).playerId, cmd)
+    const note = cmd === planned && p ? p.decision.explanation : PLAN_REFUSED
     // tabletop mode: an attack on the player's unit waits until the player names their save, as the defender at a table
-    const cmd = env.command
     const { settings } = get()
     if (p && settings.tabletop && (cmd.type === 'shoot' || cmd.type === 'fight') && m.state.units.find((u) => u.id === cmd.targetId)?.owner === settings.human && validate(m.state, cmd).ok) {
       const { due: questions, known } = splitKnown(get().examMemory, attackExam(m.state, cmd).filter((q) => q.kind === 'save' || q.kind === 'damage'))
       if (!questions.length) keepExam(leftOut(get().examMemory, known))
       else {
-        set({ quiz: { cmd, questions, known, ai: { envelope: env, note: p.decision.explanation } }, teach: null })
+        set({ quiz: { cmd, questions, known, ai: { envelope: env, note } }, teach: null })
         return true
       }
     }
     // own dice: the player's saves against this attack, or the rest of their own attack the AI's answer resumes
-    const own = p ? ownDice(m, env, other(m.state, settings.human), p.decision.explanation) : null
+    const own = p ? ownDice(m, env, other(m.state, settings.human), note) : null
     if (own === 'asked') return true
     const ok = own ?? get().submit(env).ok
-    if (own === null && ok && env.command.type !== 'endPhase' && p) noteAi(p.decision.explanation)
+    if (own === null && ok && env.command.type !== 'endPhase' && p) noteAi(note)
     set({ aiActionsThisTurn: get().aiActionsThisTurn + 1, history: [] })
     return ok
   }
@@ -976,7 +978,8 @@ export const useStore = create<Store>((set, get) => {
     if (!decision || get().game !== game) return false
     const m = matchOf(game, get().match, human)
     const me = localPlayerOf(m)
-    return !!me && get().submit(nextEnvelope(m, me.playerId, decision.cmd)).ok
+    const cmd = legalCommand(m.state, decision.cmd)
+    return !!me && !!cmd && get().submit(nextEnvelope(m, me.playerId, cmd)).ok
   },
 
   setAim: (aimTargetId) => set({ aimTargetId }),

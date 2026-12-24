@@ -33,6 +33,17 @@ Units built for melee, units in combat, and units that Advanced, fell back or ca
 
 The check is `idleGuns` in `src/game/movePreview.ts`, and the text is `idleGunsWarning` in `src/ui/guidance.ts`. It runs on the click, not on every render, because it plans the shooting of every unit at every enemy unit.
 
+## Leaving the Movement phase: units left under fire
+
+The same button also names the units that the opponent's shooting could destroy in their next turn: every enemy unit makes its normal move straight at the unit, and all of them shoot at it. A unit is named when that takes all of its wounds on average, and a transport with a unit inside from half of its wounds. Up to two are named with the expected and their own wounds, the most endangered first, and the rest are counted. The question comes back only when the list of units changes.
+
+- A charge alone does not name a unit: mid-battle one can reach almost everybody.
+- Units in combat are left out, and so is the last turn of the battle.
+- It is the worst case, not a forecast: the enemy may pick other targets. In four battles between AIs (Mechanicus, 1000 points, 116 units at the end of their Movement phases) 9 of the 21 units above the limit lost half of their wounds or more in the next turn, against 14 of the other 95.
+- As above, nothing is said in the “On your own” style or with the hints turned off.
+
+The check is `exposedUnits` in `src/game/deploymentAdvice.ts` (shared with the question before the battle), and the text is `exposedWarning` in `src/ui/guidance.ts`.
+
 ## How it is computed
 
 `src/game/movePreview.ts` is pure. It builds a copy of the state with the unit at the planned positions and the move mode it would use (normal, Advance or Fall Back, with the distance moved, so Heavy and Protector work as in the shooting phase). It then runs the engine's own `shootPlan` (line of sight, range, cover, Assault after Advance) in both directions. The expected wounds come from `expectedGroupDamage`, the average the AI uses.

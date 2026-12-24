@@ -2,6 +2,7 @@ import { FACTION_NAME } from '../game/data/datasheets'
 import { actor, hyperPending, moveAllowance, moveCommand, PHASE_NAME, stratagemActions, unitActions, validate, type MoveOptions } from '../game/engine'
 import { STRATAGEMS } from '../game/rules/stratagems'
 import { alive, enemiesOf, findUnit, fmt, isDestroyed, isEngaged, unitsOf } from '../game/gameState'
+import { exposedUnits, riskName } from '../game/deploymentAdvice'
 import { idleGuns } from '../game/movePreview'
 import { deploymentIssues, deploymentProblem } from '../game/rules/deployment'
 import { dist } from '../game/geometry/geometry'
@@ -88,6 +89,24 @@ export function idleGunsWarning(s: GameState, human: PlayerId): string | null {
     : tr('{name}: no target in range and in sight', { name: quote(r.name) }))
   if (idle.length > IDLE_NAMED) list.push(tr('more units like this: {n}', { n: idle.length - IDLE_NAMED }))
   return tr('⚠ Shooting comes next. {list}. Move them to a better spot; a move already made can be taken back with “↶ Undo”.', { list: list.join('; ') })
+}
+
+/** Units named in `exposedWarning`; the rest are only counted. */
+const EXPOSED_NAMED = 2
+
+/**
+ * Leaving the Movement phase: which units the enemy could shoot down in their next turn (exposedUnits). `key` names the
+ * units only, so a small step that changes the numbers does not ask again. For the click, like `idleGunsWarning`.
+ */
+export function exposedWarning(s: GameState, human: PlayerId): { key: string; text: string } | null {
+  if (s.phase !== 'movement' || actor(s) !== human || s.winner || !ok(s, { type: 'endPhase' })) return null
+  const risks = exposedUnits(s, human)
+  if (!risks.length) return null
+  const list = risks.slice(0, EXPOSED_NAMED).map((r) => tr('{unit} (~{fmt} wounds, it has {wounds})', { unit: riskName(r), fmt: Math.round(r.dmg), wounds: r.wounds })).join(', ') + (risks.length > EXPOSED_NAMED ? ` +${risks.length - EXPOSED_NAMED}` : '')
+  return {
+    key: risks.map((r) => r.unitId).join(),
+    text: tr('⚠ The opponent’s turn is next, and their shooting endangers: {list}. Put them behind cover or out of range, or destroy the shooters first.', { list }),
+  }
 }
 
 /** CP worth a nudge: at this many the player is sitting on points that could already have bought something. */
