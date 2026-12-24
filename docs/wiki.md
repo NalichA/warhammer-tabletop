@@ -38,7 +38,7 @@ Custodes:
 Mechanicus:
 
 - It covers the units, characters and detachment (Rad-Zone Corps) that the trainer has. Three other detachments are named in one card. The enhancements of Rad-Zone Corps are left out.
-- "Strategic Commander gives CP while the Warlord is on the battlefield" is a reading: the rule only says that a model with the ability is your Warlord. So are "Cawl with the Mantra of Discipline supports the Imperatives of units within 6 inches" and "cover from Shroudpsalm does not add up with other cover".
+- "Strategic Commander gives CP while the Warlord is on the battlefield" is a reading: the rule only says that a model with the ability is your Warlord. So are "Cawl with the Mantra of Discipline supports the Imperatives of units within 6 inches" and "cover from Shroudpsalm does not add up with other cover". "Unspent CP stay" is one here too, and so is "Baleful Halo and Protector's −1 to hit work together".
 - Not found in the source, so not in the article: whether an Enginseer can repair himself at the table, the order of the bombardment and other rules at the start of the first battle round, and how Torrent weapons work in Fire Overwatch.
 
 Both:
