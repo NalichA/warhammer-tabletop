@@ -17,7 +17,7 @@ function loadBest(): Best {
 }
 
 /** The article: a tab per section with its cards, source and quiz. */
-export function WikiScreen({ sections, onClose }: { sections: WikiSection[]; onClose: () => void }) {
+export function WikiScreen({ title, sections, onClose }: { title: string; sections: WikiSection[]; onClose: () => void }) {
   const [open, setOpen] = useState(0)
   const [best, setBest] = useState(loadBest)
   const saveBest = (id: string, right: number) => {
@@ -36,7 +36,7 @@ export function WikiScreen({ sections, onClose }: { sections: WikiSection[]; onC
   return (
     <div className="break-words">
       <button className="btn" onClick={onClose} autoFocus>◀ {tr('Main menu')}</button>
-      <h2 className="mt-4 font-display text-3xl uppercase">{tr('Custodes wiki')}</h2>
+      <h2 className="mt-4 font-display text-3xl uppercase">{title}</h2>
       <p className="mt-1 text-xs text-stone-400">{tr('An unofficial summary in our own words. If it differs from the official rules, the official rules decide.')}</p>
 
       <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label={tr('Wiki sections')} onKeyDown={onKey}>

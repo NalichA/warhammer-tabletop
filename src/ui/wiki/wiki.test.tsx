@@ -5,6 +5,9 @@ import { StartScreen } from '../StartScreen'
 import { CHARACTERS } from './characters'
 import { COMMAND } from './command'
 import { KATAHS } from './katahs'
+import { MECH_CHARACTERS } from './mechanicus/characters'
+import { MECH_DOCTRINES } from './mechanicus/doctrines'
+import { MECH_STRATAGEMS } from './mechanicus/stratagems'
 import { STRATAGEMS_WIKI } from './stratagems'
 import type { WikiQuestion, WikiSection } from './types'
 import { WikiScreen } from './WikiScreen'
@@ -20,7 +23,7 @@ const section = (id: string, quiz: WikiQuestion[]): WikiSection => ({
 })
 const SECTIONS = [section('one', [question('q1', 0), question('q2', 2), question('q3', 1)]), section('two', [question('q4', 1)])]
 
-const show = () => render(<WikiScreen sections={SECTIONS} onClose={() => {}} />)
+const show = () => render(<WikiScreen title="Title" sections={SECTIONS} onClose={() => {}} />)
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
 const next = () => fireEvent.click(document.activeElement!) // the way on takes the focus after an answer
 
@@ -107,10 +110,14 @@ describe('wiki screen', () => {
     blocked.mockRestore()
   })
 
-  it('opens from the main menu and goes back to it', () => {
+  it.each([
+    [tr('Custodes wiki'), [COMMAND, KATAHS, STRATAGEMS_WIKI, CHARACTERS]],
+    [tr('Mechanicus wiki'), [MECH_DOCTRINES, MECH_STRATAGEMS, MECH_CHARACTERS]],
+  ])('opens “%s” from the main menu and goes back to it', (title, sections) => {
     render(<StartScreen />)
-    press(new RegExp(tr('Custodes wiki')))
-    expect(screen.getAllByRole('tab')).toHaveLength(4)
+    press(new RegExp(title))
+    expect(screen.getByRole('heading', { name: title })).toBeVisible()
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(sections.map((s) => s.title))
     press(new RegExp(tr('Main menu')))
     expect(screen.queryByRole('tab')).toBeNull()
     expect(screen.getByRole('navigation')).toBeVisible()
@@ -118,7 +125,7 @@ describe('wiki screen', () => {
 })
 
 describe('wiki content', () => {
-  const real = [COMMAND, KATAHS, STRATAGEMS_WIKI, CHARACTERS]
+  const real = [COMMAND, KATAHS, STRATAGEMS_WIKI, CHARACTERS, MECH_DOCTRINES, MECH_STRATAGEMS, MECH_CHARACTERS]
   const unique = (xs: string[]) => expect(xs.filter((x, i) => xs.indexOf(x) !== i)).toEqual([])
 
   it('has unique ids, answers that exist, distinct options and a source for every section', () => {
