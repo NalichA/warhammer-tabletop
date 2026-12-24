@@ -22,8 +22,14 @@ import { KATAHS } from './wiki/katahs'
 import { COMMAND } from './wiki/command'
 import { STRATAGEMS_WIKI } from './wiki/stratagems'
 import { CHARACTERS } from './wiki/characters'
+import { MECH_DOCTRINES } from './wiki/mechanicus/doctrines'
+import { MECH_STRATAGEMS } from './wiki/mechanicus/stratagems'
+import { MECH_CHARACTERS } from './wiki/mechanicus/characters'
 
-const WIKI = [COMMAND, KATAHS, STRATAGEMS_WIKI, CHARACTERS]
+const WIKIS = [
+  { title: tr('Custodes wiki'), about: tr('Ka’tahs, Command Points, Stratagems and characters, with quizzes'), sections: [COMMAND, KATAHS, STRATAGEMS_WIKI, CHARACTERS] },
+  { title: tr('Mechanicus wiki'), about: tr('Imperatives, Command Points, Stratagems and characters, with quizzes'), sections: [MECH_DOCTRINES, MECH_STRATAGEMS, MECH_CHARACTERS] },
+]
 
 /** A name with the official English one beside it; English shows the name alone. */
 const withEn = ({ name, nameEn }: { name: string; nameEn: string }) => (name === nameEn ? name : `${name} (${nameEn})`)
@@ -283,7 +289,7 @@ export function StartScreen() {
   const st = useStore()
   const [step, setStep] = useState(-1) // -1 = home
   const [legalOpen, setLegalOpen] = useState(false)
-  const [wikiOpen, setWikiOpen] = useState(false)
+  const [wiki, setWiki] = useState<(typeof WIKIS)[number] | null>(null)
   const auto = deserialize(readStorage(AUTOSAVE_KEY))
   const manual = deserialize(readStorage(MANUAL_KEY))
   const listIssues = battleListProblems(st.settings)
@@ -308,7 +314,7 @@ export function StartScreen() {
         </header>
 
         <main className="mt-10 flex-1">
-          {wikiOpen ? <WikiScreen sections={WIKI} onClose={() => setWikiOpen(false)} /> : step < 0 ? (
+          {wiki ? <WikiScreen title={wiki.title} sections={wiki.sections} onClose={() => setWiki(null)} /> : step < 0 ? (
             <div className="grid gap-10 lg:grid-cols-[minmax(0,26rem)_1fr]">
               <div>
                 <nav className="flex flex-col">
@@ -330,10 +336,12 @@ export function StartScreen() {
                   <button className="menu-row" disabled={!manual.ok} onClick={() => st.load(MANUAL_KEY)} title={manual.ok ? '' : manual.reason}>
                     <span>{tr('Load a save')}</span>
                   </button>
-                  <button className="menu-row" onClick={() => setWikiOpen(true)}>
-                    <span>{tr('Custodes wiki')}</span>
-                    <small>{tr('Ka’tahs, Command Points, Stratagems and characters, with quizzes')}</small>
-                  </button>
+                  {WIKIS.map((w) => (
+                    <button key={w.title} className="menu-row" onClick={() => setWiki(w)}>
+                      <span>{w.title}</span>
+                      <small>{w.about}</small>
+                    </button>
+                  ))}
                 </nav>
                 {[{ title: tr('🧩 Situations: Custodes against Necrons'), list: CUSTODES_PUZZLES }, { title: tr('🧩 Situations: Mechanicus against Space Marines'), list: MECHANICUS_PUZZLES }].map((g, i) => (
                 <section key={g.title}>
