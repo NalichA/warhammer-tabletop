@@ -219,6 +219,22 @@ See [armies.md](armies.md#adeptus-mechanicus-balance) for the numbers. Measured 
 - Each datasheet has a short **role description** shown on the unit card (optional `Datasheet.description`, rendered for every faction that has one), the weapon table with keywords, and the ability texts, including the approximation and “not implemented” notes.
 - A human Mechanicus player picks the Imperative with two buttons in the Command phase (action panel “Doctrina Imperatives” and the board toolbar “🛡 Protector” / “⚔ Conqueror”) and uses Defend the Divine Work from the Manipulus's action list or the toolbar. The header shows the active Imperative; the guidance line and the Command-phase help mention it.
 
+**The checklist of “As at the table”** (`src/ui/phaseChecklist.ts`) has the Mechanicus steps a player has to remember at a real table. Each one is shown only when the army has the unit and the situation is there:
+
+| Phase | Step | Shown when |
+|---|---|---|
+| Command | choose the Doctrina Imperative | always |
+| Command | Canticles of the Omnissiah | Belisarius Cawl is alive |
+| Command | Omnissiah's Blessing | an Enginseer is alive |
+| Command | Objective Scouted | Rangers are near an objective you control |
+| Movement | get out before the transport moves | a unit is inside a transport (any army) |
+| Shooting | what Protector or Conqueror gives this turn | that Imperative was chosen |
+| Fight | Data-spike | the Dominus's unit is engaged with a VEHICLE |
+| Fight | Voices in the Code | Sicarians are engaged |
+| Fight | Defend the Divine Work | the Manipulus's unit is engaged and it was not used yet |
+
+The texts follow the rules and approximations listed above. The Imperative step says that at the table it is chosen at the start of the battle round.
+
 ## Compatibility
 
 - Marines and Orks (and the Tyranids, Necrons and Aeldari) are unchanged: every new effect is keyed on a Mechanicus-only ability or state, and new state fields exist only in Mechanicus battles (`PlayerState.imperative` / `divineUsed`, `UnitState.warded` / `spiked`, `Objective.held`). The golden-master test and all earlier tests pass.

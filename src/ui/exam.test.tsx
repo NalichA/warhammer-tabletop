@@ -4,7 +4,9 @@ import { seededRoller } from '../game/dice/dice'
 import { apply } from '../game/engine'
 import { battle, column, place } from '../game/__tests__/helpers'
 import { scriptedRoller } from '../game/dice/dice'
-import type { Command } from '../game/types'
+import type { Command, GameState, UnitState, Vec } from '../game/types'
+import { composeUnit } from '../game/army/armyList'
+import { hasAbility, hasKeyword, newUnit } from '../game/gameState'
 import { useStore } from '../store'
 import { attackExam, chargeExam, distanceQuestion, rollLabel } from './examQuestions'
 import { chargeForecast } from '../game/chargeAdvice'
@@ -148,6 +150,77 @@ describe('tabletop exam', () => {
     expect(items.some((x) => !x.due)).toBe(true)
     // the Movement phase list brings the Command phase steps along when that phase passed without a stop
     expect(phaseChecklist(s, 'adeptus_custodes', 'movement', true).some((x) => x.id === 'katah')).toBe(true)
+  })
+
+  describe('the Mechanicus steps', () => {
+    const ids = (s: GameState, phase: GameState['phase']) => phaseChecklist(s, 'adeptus_mechanicus', phase).filter((x) => x.due).map((x) => x.id)
+    const army = (phase: GameState['phase']) => battle('adeptus_mechanicus', 'orks', phase, 'adeptus_mechanicus')
+    const add = (s: GameState, id: string, datasheet: 'techEnginseer' | 'belisariusCawl', at: Vec) =>
+      s.units.push(newUnit(id, datasheet, 'adeptus_mechanicus', id, composeUnit(datasheet, 1).map((p) => [p, at])))
+
+    it('Command phase: the Imperative always, the canticle and the repair only with Cawl and an Enginseer', () => {
+      const s = army('command')
+      expect(ids(s, 'command')).toContain('imperative')
+      expect(ids(s, 'command')).not.toEqual(expect.arrayContaining(['canticle']))
+      expect(ids(s, 'command')).not.toEqual(expect.arrayContaining(['blessing']))
+      add(s, 'Cawl', 'belisariusCawl', { x: 4, y: 4 })
+      add(s, 'Enginseer', 'techEnginseer', { x: 8, y: 4 })
+      expect(ids(s, 'command')).toEqual(expect.arrayContaining(['imperative', 'canticle', 'blessing']))
+    })
+
+    it('Command phase: Rangers on an objective they control secure it', () => {
+      const s = army('command')
+      const rangers = s.units.find((u) => u.datasheetId === 'rangers')!
+      const o: GameState['objectives'][number] = { id: 'O1', pos: { x: 20, y: 10 }, controller: null }
+      s.objectives = [o]
+      place(s, rangers.id, column(20, 10, rangers.models.length, 1.2))
+      expect(ids(s, 'command')).not.toContain('scouted')
+      o.controller = 'adeptus_mechanicus'
+      expect(ids(s, 'command')).toContain('scouted')
+    })
+
+    it('Movement phase: units inside a transport', () => {
+      const s = army('movement')
+      expect(ids(s, 'movement')).not.toContain('disembark')
+      s.embarked = [s.units.find((u) => u.datasheetId === 'rangers')!]
+      expect(ids(s, 'movement')).toContain('disembark')
+    })
+
+    it('Shooting phase: what the chosen Imperative gives, nothing when none was chosen', () => {
+      const s = army('shooting')
+      const me = s.players.adeptus_mechanicus
+      const doctrine = () => ids(s, 'shooting').filter((x) => x === 'protector' || x === 'conqueror')
+      me.imperative = null
+      expect(doctrine()).toEqual([])
+      me.imperative = 'protector'
+      expect(doctrine()).toEqual(['protector'])
+      me.imperative = 'conqueror'
+      expect(doctrine()).toEqual(['conqueror'])
+    })
+
+    it('Fight phase: Data-spike next to a vehicle, Divine Work next to anyone and only once', () => {
+      const s = army('fight')
+      expect(ids(s, 'fight')).not.toEqual(expect.arrayContaining(['spike']))
+      const spiker = s.units.find((u) => hasAbility(u, 'dataSpike'))!
+      const manipulus = s.units.find((u) => hasAbility(u, 'defendDivineWork'))!
+      const dread = s.units.find((u) => u.owner === 'orks' && hasKeyword(u, 'VEHICLE'))!
+      const boyz = s.units.find((u) => u.owner === 'orks' && u.datasheetId === 'boyz')!
+      const next = (u: UnitState, foe: UnitState, y: number) => {
+        place(s, u.id, u.models.map((_, i) => ({ x: 10 - i * 2, y })))
+        place(s, foe.id, [{ x: 13, y }])
+      }
+      next(spiker, dread, 5)
+      expect(ids(s, 'fight')).toContain('spike')
+      next(manipulus, boyz, 20)
+      expect(ids(s, 'fight')).toContain('divine')
+      s.players.adeptus_mechanicus.divineUsed = true
+      expect(ids(s, 'fight')).not.toContain('divine')
+    })
+
+    it('other armies do not get them', () => {
+      const s = battle('adeptus_custodes', 'necrons', 'command', 'adeptus_custodes')
+      expect(phaseChecklist(s, 'adeptus_custodes', 'command').some((x) => x.id === 'imperative')).toBe(false)
+    })
   })
 
   it('the checklist card checks the ticks, explains them and is not shown again', () => {

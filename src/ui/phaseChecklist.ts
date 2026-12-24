@@ -1,5 +1,6 @@
-import { alive, hasAbility, isDestroyed, isEngaged, unitsOf } from '../game/gameState'
+import { alive, engagedUnits, hasAbility, hasKeyword, isDestroyed, isEngaged, unitNearObjective, unitsOf } from '../game/gameState'
 import { reservesOf } from '../game/rules/reserves'
+import { embarkedOf } from '../game/rules/transports'
 import type { GameState, Phase, PlayerId } from '../game/types'
 import { tr } from '../i18n/index'
 
@@ -49,19 +50,35 @@ function dueSteps(s: GameState, player: PlayerId, phase: Phase): CheckItem[] {
       add('aquila', tr('Aquila Commander: +1 CP more for the new battle round'), tr('Your Shield-Captain (the Warlord) gives 1 CP at the start of each battle round while he lives. Easy to forget at the table.'))
     if (has('martialKatah'))
       add('katah', tr('Martial Ka’tah: all your Custodes units become readied'), tr('Each readied unit can use one ka’tah this turn: Salvus when it shoots, Dacatarai, Rendax or Kaptaris in a fight.'))
+    // Adeptus Mechanicus (docs/mechanicus.md)
+    if (has('doctrina'))
+      add('imperative', tr('Doctrina Imperatives: choose Protector or Conqueror for the whole army'), tr('Protector: guns get Heavy and BS 1 better. Conqueror: guns get Assault, WS 1 better. At the table it is chosen at the start of the battle round, here in your Command phase. Not chosen — no bonus.'))
+    if (has('canticles'))
+      add('canticle', tr('Canticles of the Omnissiah: Cawl picks one of the three'), tr('Machine Vengeance: re-roll hits against one enemy unit. Mantra of Discipline: +1 OC and Leadership within 6″. Shroudpsalm: Stealth within 6″. At the same time Cawl regains D3 lost wounds.'))
+    if (has('omnissiahsBlessing'))
+      add('blessing', tr('Omnissiah’s Blessing: the Enginseer repairs a model within 3″ (D3 wounds)'), tr('One friendly Mechanicus model. A vehicle also gets Feel No Pain 5+ until your next Command phase, even an undamaged one.'))
     const shaken = mine.filter((u) => u.battleShocked || alive(u).length * 2 < u.startingModels)
     if (shaken.length)
       add('shock', tr('Battle-shock test (2D6 against Ld) for: {list}', { list: shaken.map((u) => u.name).join(', ') }), tr('A unit below half its starting strength, or already Battle-shocked, tests every Command phase. Failed: OC 0 and no Stratagems on it.'))
+    if (mine.some((u) => hasAbility(u, 'objectiveScouted') && !u.battleShocked && s.objectives.some((o) => o.controller === player && unitNearObjective(u, o))))
+      add('scouted', tr('End of the phase: the Rangers secure the objective they hold'), tr('Objective Scouted: the objective stays yours after the Rangers leave, until the enemy’s control there is higher than yours. Put a marker on it at the table.'))
     if (s.round >= 2) add('score', tr('Score the objectives you control'), tr('From the second round victory points are scored in the Command phase. Count OC within 3″ of each marker.'))
   }
   if (phase === 'movement') {
     add('move', tr('Move each unit up to its M, not within 2″ of the enemy, keeping coherency'), tr('Measure from the base, the whole way the model goes. A unit stays coherent: each model within 2″ of another.'))
+    if (embarkedOf(s, player).length)
+      add('disembark', tr('Units in transports: get out before the transport moves if they still have to move'), tr('Out before the transport moves — the unit moves as usual. Out after it — the unit stays where it is and cannot charge this turn.'))
     if (mine.some((u) => isEngaged(s, u))) add('fallback', tr('Engaged units: stay, or Fall Back (then no shooting and no charge)'), tr('A unit in engagement range can only stay or Fall Back this turn.'))
     if (reservesOf(s, player).length)
       add('arrive', tr('End of the phase: set up reserves (Deep Strike more than 8″ from every enemy)'), tr('Reserves arrive at the end of your Movement phase, from round 2; still in reserve after round 3 — destroyed.'))
   }
   if (phase === 'shooting') {
     add('targets', tr('Each unit picks targets: the model must see the target and be in range'), tr('Range is measured base edge to base edge; visibility — from the model’s eyes, crouch to look.'))
+    const imperative = has('doctrina') ? s.players[player].imperative : null
+    if (imperative === 'protector')
+      add('protector', tr('Protector: BS 1 better, and +1 to hit for units that moved 3″ or less'), tr('The second bonus is Heavy: every gun of the army has it this round. It does not work in engagement range.'))
+    if (imperative === 'conqueror')
+      add('conqueror', tr('Conqueror: units that Advanced shoot too, AP 1 better next to BATTLELINE'), tr('Every gun of the army has Assault this round. AP is better for BATTLELINE units and units within 6″ of a friendly one (Rangers, Vanguard).'))
     if (mine.some((u) => u.move === 'advance')) add('assault', tr('Units that Advanced shoot only Assault weapons'), tr('After an Advance only weapons with the Assault keyword can shoot.'))
     if (mine.some((u) => u.readied)) add('salvus', tr('Salvus before a volley with a penalty (cover, Damaged)'), tr('A readied unit can ignore the penalties to BS, hit and wound rolls of one volley.'))
   }
@@ -70,6 +87,12 @@ function dueSteps(s: GameState, player: PlayerId, phase: Phase): CheckItem[] {
     add('end', tr('The charge must end in engagement range of every target'), tr('Engagement range is 2″. A roll of 2 never makes it.'))
   }
   if (phase === 'fight') {
+    if (mine.some((u) => hasAbility(u, 'dataSpike') && engagedUnits(s, u).some((e) => hasKeyword(e, 'VEHICLE'))))
+      add('spike', tr('Start of the phase: Data-spike of the Dominus against the enemy vehicle (D6, works on 4+)'), tr('D6 mortal wounds, and the vehicle’s melee WS is 1 worse until the end of the phase.'))
+    if (mine.some((u) => hasAbility(u, 'voicesInTheCode') && isEngaged(s, u)))
+      add('voices', tr('Start of the phase: Voices in the Code — enemies in contact with the Sicarians test Battle-shock'), tr('Each enemy unit in engagement range of them rolls 2D6 against its Ld. In both players’ Fight phases.'))
+    if (!s.players[player].divineUsed && mine.some((u) => hasAbility(u, 'defendDivineWork') && isEngaged(s, u)))
+      add('divine', tr('Start of the phase: decide on Defend the Divine Work (4+ invulnerable save, once per battle)'), tr('For the unit the Manipulus is in. Before the blows are struck: afterwards it is too late to save the models.'))
     add('first', tr('Units that charged fight first, then the players alternate'), tr('Charging gives Fights First this turn.'))
     add('pile', tr('Pile in 3″ before striking, consolidate 3″ after'), tr('Each model moves toward the closest enemy model.'))
     if (mine.some((u) => hasAbility(u, 'martialKatah')))
