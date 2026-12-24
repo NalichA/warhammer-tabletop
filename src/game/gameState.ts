@@ -359,4 +359,22 @@ export function checkCoherency(models: { m: ModelState; pos: Vec }[]): string | 
   return null
 }
 
+/**
+ * How many of these models stand apart from the rest of the unit: outside its largest group linked model to model by 2″,
+ * or more than 9″ from another model. 0: one group, in coherency. Stricter than `checkCoherency`, which also accepts a
+ * unit split into two pairs: the next loss would leave a model of such a pair alone.
+ */
+export function strayModels(models: ModelState[]): number {
+  if (models.length < 2) return 0
+  let linked: ModelState[] = []
+  const left = new Set(models)
+  for (const start of models) {
+    if (!left.delete(start)) continue
+    const group = [start]
+    for (const a of group) for (const b of left) if (withinRange(modelDistance(a, b), COHERENCY_NEAR)) { left.delete(b); group.push(b) }
+    if (group.length > linked.length) linked = group
+  }
+  return models.filter((a) => !linked.includes(a) || models.some((b) => !withinRange(modelDistance(a, b), COHERENCY_ALL))).length
+}
+
 export const fmt = (n: number) => (Math.round(n * 10) / 10).toString().replace('.', DECIMAL_MARK)

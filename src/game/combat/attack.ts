@@ -1,5 +1,5 @@
 import { avgDie, fmtRandom, rollDie, type DieHint, type Roller } from '../dice/dice'
-import { addLog, alive, attackToughness, datasheetOf, isDestroyed, profileOf, unitKeywords } from '../gameState'
+import { addLog, alive, attackToughness, datasheetOf, isDestroyed, strayModels, profileOf, unitKeywords } from '../gameState'
 import type { AttackStep, DieRoll, GameState, ModelState, UnitState, WeaponProfile } from '../types'
 import { tr } from '../../i18n/index'
 
@@ -78,14 +78,28 @@ export const hitRoll = (p: WeaponProfile, ctx: AttackContext) => ({
   mod: Math.max(-1, Math.min(1, ctx.hitMod)),
 })
 
-/** Allocation order: wounded non-characters first, then lowest-W non-characters, characters last. */
+/**
+ * Allocation order: wounded non-characters first, then lowest-W non-characters, characters last. Between equal models the
+ * choice is the defender's (05.03–05.04): the first one whose loss leaves the unit in one piece, or as few models as possible
+ * apart from it, so that no more of them are removed at the end of the turn (03.03).
+ */
 export function pickModelForDamage(u: UnitState, precision = false): ModelState | undefined {
   const a = alive(u)
   const score = (m: ModelState) => {
     const p = profileOf(m)
     return (p.character ? (precision ? -1000 : 1000) : 0) + (m.wounds < p.w ? 0 : 100) + p.w
   }
-  return [...a].sort((x, y) => score(x) - score(y))[0]
+  const best = Math.min(...a.map(score))
+  const equal = a.filter((m) => score(m) === best)
+  let pick = equal[0]
+  if (equal.length < 2) return pick
+  let broken = Infinity
+  for (const m of equal) {
+    const n = strayModels(a.filter((x) => x !== m))
+    if (n < broken) { pick = m; broken = n }
+    if (!n) break
+  }
+  return pick
 }
 
 /** The invulnerable save the attack context gives model `m`: the unit's own override and the model's, the better one. */
