@@ -52,6 +52,7 @@ The board tells you what to do next. The banner at the top shows the next step, 
    - By default the whole unit moves together; turn off “Move the whole unit” to place models one at a time.
    - The dashed circle shows how far the model can go. Red highlighting plus a reason means the position is illegal.
    - Press “Confirm move” to commit.
+   - Before the Shooting phase the game names the units with nothing to shoot, or with half of their models or fewer able to fire. Correct them, or press again to go on.
 4. **Shooting / Charge / Fight:** with your unit selected, **click an enemy model**. Green highlight = legal target, red = hover to see why not.
    - Charge: press “🎲 Declare a charge”, then click a highlighted target.
    - Weapon profile choices (e.g. Focused Fire vs Saturation) are in the right panel.

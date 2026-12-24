@@ -20,6 +20,19 @@ The panel updates while you drag.
 
 The firing count comes from the same `shootPlan` (`firingModels`: models with at least one weapon in range and sight). It was added after the battle analyses: a unit ending its move where only part of it sees the target was the most frequent slip (5 of 6 games).
 
+## Before you leave the Movement phase
+
+The preview shows one unit at a time, and only while it has not moved. So “Next: Shooting ▶” checks the whole army once more and, before it goes on, names the units whose guns would stay (mostly) silent:
+
+- **“4 of 10 models can shoot”:** half of the models with a gun, or fewer, reach the same enemy unit. Pistols and One Shot missiles do not count as guns here.
+- **“no target in range and in sight”:** nothing to shoot, although an enemy was within the weapons' range plus the move the unit has left. Sight is assumed for that second check, so it is an estimate. A unit that is simply too far away is not named.
+
+Up to four units are named, the worst first. It is a reminder, not a block: a second press goes on, and a move can still be taken back with “↶ Undo”. If the list changes after a correction, the new list is shown once.
+
+Units built for melee, units in combat, and units that Advanced, fell back or carry out a mission action are left out. There is no reminder in the “On your own” style or with the hints turned off.
+
+The check is `idleGuns` in `src/game/movePreview.ts`, and the text is `idleGunsWarning` in `src/ui/guidance.ts`. It runs on the click, not on every render, because it plans the shooting of every unit at every enemy unit.
+
 ## How it is computed
 
 `src/game/movePreview.ts` is pure. It builds a copy of the state with the unit at the planned positions and the move mode it would use (normal, Advance or Fall Back, with the distance moved, so Heavy and Protector work as in the shooting phase). It then runs the engine's own `shootPlan` (line of sight, range, cover, Assault after Advance) in both directions. The expected wounds come from `expectedGroupDamage`, the average the AI uses.

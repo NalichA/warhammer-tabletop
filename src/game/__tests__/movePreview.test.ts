@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { baseRadius, rect } from '../geometry/geometry'
 import { getUnit } from '../gameState'
-import { chargeChance, movePreview } from '../movePreview'
+import { chargeChance, idleGuns, movePreview } from '../movePreview'
 import type { GameState, Vec } from '../types'
 import { bare, column, place } from './helpers'
 
@@ -100,5 +100,47 @@ describe('move preview', () => {
     expect(chargeChance(7.2)).toBeCloseTo(15 / 36)
     expect(chargeChance(12)).toBeCloseTo(1 / 36)
     expect(chargeChance(12.1)).toBe(0)
+  })
+})
+
+describe('guns with nothing to shoot at the end of the Movement phase', () => {
+  const wall = (x: number, y: number, w: number, h: number) => [{ id: 'w', name: 'wall', kind: 'ruin' as const, obscuring: true, poly: rect(x, y, w, h) }]
+
+  it('says nothing when the whole unit has a target', () => {
+    expect(idleGuns(duel(11), 'marines')).toEqual([])
+  })
+
+  it('names a unit when half of its models or fewer see the target', () => {
+    const s = duel(11)
+    place(s, 'int', [{ x: 3, y: 2 }, { x: 3, y: 3.5 }, { x: 3, y: 5 }, { x: 3, y: 20 }, { x: 3, y: 21.5 }])
+    place(s, 'boyz', column(3 + 2 * r32 + 11, 18, 10, 1.1))
+    s.terrain = wall(4.5, 0, 0.5, 10)
+    expect(idleGuns(s, 'marines')).toEqual([{ unitId: 'int', name: getUnit(s, 'int').name, firing: 2, models: 5, target: getUnit(s, 'boyz').name }])
+  })
+
+  it('names a unit hidden behind a wall from an enemy in range', () => {
+    const s = duel(11)
+    s.terrain = wall(8, 0, 1, s.board.height)
+    expect(idleGuns(s, 'marines')).toMatchObject([{ unitId: 'int', firing: 0, target: null }])
+  })
+
+  it('out of range: only while the move left would have reached', () => {
+    const range = 24
+    const near = duel(range + 4)
+    expect(idleGuns(near, 'marines')).toMatchObject([{ unitId: 'int', firing: 0 }])
+    getUnit(near, 'int').move = 'normal'
+    getUnit(near, 'int').movedDistance = 6
+    expect(idleGuns(near, 'marines')).toEqual([])
+    expect(idleGuns(duel(range + 12), 'marines')).toEqual([])
+  })
+
+  it('leaves out units that gave up their shooting: Advance, Fall Back, combat', () => {
+    const s = duel(11)
+    s.terrain = wall(8, 0, 1, s.board.height)
+    for (const move of ['advance', 'fallBack'] as const) {
+      getUnit(s, 'int').move = move
+      expect(idleGuns(s, 'marines')).toEqual([])
+    }
+    expect(idleGuns(duel(0.5), 'marines')).toEqual([])
   })
 })

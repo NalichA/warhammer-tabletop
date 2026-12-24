@@ -1,11 +1,12 @@
 import { expectedGroupDamage } from './ai/ai'
 import { chargeForecast, type ChargeForecast } from './chargeAdvice'
 import { engagementAdvice, type EngagementAdvice } from './engagementAdvice'
-import { shootPlan } from './engine'
+import { unitProfile } from './army/roles'
+import { maxMove, shootPlan } from './engine'
 import { dist } from './geometry/geometry'
-import { alive, CHARGE_RANGE, enemiesOf, ENGAGEMENT_RANGE, profileOf, unitDistance } from './gameState'
+import { alive, CHARGE_RANGE, enemiesOf, ENGAGEMENT_RANGE, isEngaged, profileOf, unitDistance, unitsOf, weaponsOf } from './gameState'
 import { unitCanSee } from './rules/visibility'
-import type { GameState, UnitState, Vec } from './types'
+import type { GameState, ModelState, PlayerId, UnitState, Vec } from './types'
 import { tr } from '../i18n/index'
 
 // "What happens if I stand here?" for the movement phase: from the planned positions of one unit, which enemy units it
@@ -114,5 +115,50 @@ export function movePreview(s: GameState, unitId: string, draft: Record<string, 
   if (best && best.models! > 1 && best.firing! * 2 < best.models!) out.partial = best
   out.shotBy.sort((a, b) => b.dmg - a.dmg)
   out.chargedBy.sort((a, b) => b.p - a.p)
+  return out
+}
+
+export interface IdleGuns {
+  unitId: string
+  name: string
+  /** the most models that can fire at one enemy unit from here (0: no target at all), and how many have a gun */
+  firing: number
+  models: number
+  /** the enemy unit most of them reach (null: none) */
+  target: string | null
+}
+
+/** A gun to stand and shoot with: not a pistol, and not a missile fired once per battle. */
+const hasGun = (m: ModelState) => weaponsOf(m).some(({ profiles: [p] }) => p.range !== 'melee' && !p.keywords.closeQuarters && !p.keywords.oneShot)
+
+/**
+ * End of the Movement phase: the units of `player` whose guns would stay (mostly) silent in the Shooting phase from
+ * where they stand. Either half of their models or fewer reach the same enemy unit, or no enemy is a target although
+ * one was within reach of the move. Left out: units built for melee, units in combat, and units that Advanced, fell
+ * back or carry out a mission action, because those gave up their shooting on purpose.
+ */
+export function idleGuns(s: GameState, player: PlayerId): IdleGuns[] {
+  const out: IdleGuns[] = []
+  for (const u of unitsOf(s, player)) {
+    if (u.move === 'advance' || u.move === 'fallBack' || u.action || isEngaged(s, u) || unitProfile(u).role === 'assault') continue
+    const guns = new Set(alive(u).filter(hasGun))
+    if (!guns.size) continue
+    const foes = enemiesOf(s, u)
+    const rows = foes.flatMap((e) => {
+      const plan = shootPlan(s, u, e, { rangeFirst: true }) // the same models fire, without tracing sight to units out of range
+      if (plan.problem) return []
+      return [{ e, firing: plan.firingModels.filter((m) => guns.has(m)).length }]
+    })
+    const best = rows.reduce<(typeof rows)[number] | null>((a, r) => (r.firing > (a?.firing ?? 0) ? r : a), null)
+    const row = { unitId: u.id, name: u.name, models: guns.size }
+    if (best) {
+      if (guns.size > 1 && best.firing * 2 <= guns.size) out.push({ ...row, firing: best.firing, target: best.e.name })
+      continue
+    }
+    // nothing to shoot: worth a word only when the move left could have brought an enemy into range (sight is assumed,
+    // so this is an estimate); early in the battle many units are simply too far away
+    const left = u.setUpThisTurn ? 0 : Math.max(0, maxMove(u) - u.movedDistance)
+    if (foes.some((e) => shootPlan(s, u, e, { assumeSight: true, assumeReach: left }).firingModels.some((m) => guns.has(m)))) out.push({ ...row, firing: 0, target: null })
+  }
   return out
 }

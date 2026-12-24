@@ -2,6 +2,7 @@ import { FACTION_NAME } from '../game/data/datasheets'
 import { actor, hyperPending, moveAllowance, moveCommand, PHASE_NAME, stratagemActions, unitActions, validate, type MoveOptions } from '../game/engine'
 import { STRATAGEMS } from '../game/rules/stratagems'
 import { alive, enemiesOf, findUnit, fmt, isDestroyed, isEngaged, unitsOf } from '../game/gameState'
+import { idleGuns } from '../game/movePreview'
 import { deploymentIssues, deploymentProblem } from '../game/rules/deployment'
 import { dist } from '../game/geometry/geometry'
 import type { Command, GameState, Phase, PlayerId, UnitState, Vec } from '../game/types'
@@ -68,6 +69,25 @@ export function endPhaseWarning(s: GameState, human: PlayerId): string | null {
   if (ready.length && verb[s.phase]) return tr('Can still {item}: {list}. It is optional — press again to move on.', { item: verb[s.phase], list: ready.map((u) => quote(u.name)).join(', ') })
   const cp = cpReminder(s, human)
   return cp ? tr('{cp} Press again to continue without a Stratagem.', { cp }) : null
+}
+
+/** Units named in `idleGunsWarning`; the rest are only counted. */
+const IDLE_NAMED = 4
+
+/**
+ * Leaving the Movement phase: which units would shoot with half of their models or fewer, or have no target although
+ * one was within reach (idleGuns). It runs `shootPlan` for every pair of units, so ask for it on the click, not on
+ * every render. Null when there is nothing to say.
+ */
+export function idleGunsWarning(s: GameState, human: PlayerId): string | null {
+  if (s.phase !== 'movement' || actor(s) !== human || s.winner || !ok(s, { type: 'endPhase' })) return null
+  const idle = idleGuns(s, human).sort((a, b) => b.models - b.firing - (a.models - a.firing))
+  if (!idle.length) return null
+  const list = idle.slice(0, IDLE_NAMED).map((r) => r.target
+    ? tr('{name}: {firing} of {models} models can shoot', { name: quote(r.name), firing: r.firing, models: r.models })
+    : tr('{name}: no target in range and in sight', { name: quote(r.name) }))
+  if (idle.length > IDLE_NAMED) list.push(tr('more units like this: {n}', { n: idle.length - IDLE_NAMED }))
+  return tr('⚠ Shooting comes next. {list}. Move them to a better spot; a move already made can be taken back with “↶ Undo”.', { list: list.join('; ') })
 }
 
 /** CP worth a nudge: at this many the player is sitting on points that could already have bought something. */

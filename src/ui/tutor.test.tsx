@@ -6,7 +6,7 @@ import { bare, column, place } from '../game/__tests__/helpers'
 import { getUnit } from '../game/gameState'
 import { serialize } from '../game/persistence'
 import { AUTOSAVE_KEY, TUTORIAL_KEY, useStore } from '../store'
-import { deploymentHint, endPhaseWarning, nextStepHint } from './guidance'
+import { deploymentHint, endPhaseWarning, idleGunsWarning, nextStepHint } from './guidance'
 import { LESSONS } from './help'
 
 vi.mock('./Board', () => ({ Board: () => <div data-testid="board" /> }))
@@ -112,6 +112,18 @@ describe('phase guidance', () => {
     expect(endPhaseWarning(s, 'marines')).toBeNull()
     expect(endPhaseWarning(bare('command'), 'marines')).toBeNull()
     expect(endPhaseWarning(s, 'orks')).toBeNull() // not their turn
+  })
+  it('before leaving the Movement phase names the units with nothing to shoot', () => {
+    const s = bare('movement')
+    for (const u of s.units) if (u.id !== 'int' && u.id !== 'boyz') place(s, u.id, [])
+    place(s, 'int', column(3, 6, 5))
+    place(s, 'boyz', column(15, 6, 10, 1.1))
+    expect(idleGunsWarning(s, 'marines')).toBeNull()
+    s.terrain = [{ id: 'w', name: 'wall', kind: 'ruin', obscuring: true, poly: [{ x: 8, y: 0 }, { x: 9, y: 0 }, { x: 9, y: s.board.height }, { x: 8, y: s.board.height }] }]
+    expect(idleGunsWarning(s, 'marines')).toContain(`«${getUnit(s, 'int').name}»: нет цели`)
+    expect(idleGunsWarning(s, 'orks')).toBeNull() // not their turn
+    s.phase = 'shooting'
+    expect(idleGunsWarning(s, 'marines')).toBeNull()
   })
   it('says the phase is optional, and explains consequences after a move', () => {
     const s = bare('movement')
