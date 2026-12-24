@@ -34,6 +34,13 @@ In its own Movement phase, unless it embarked in this phase or its transport Adv
 
 **Choosing the spot.** The player clicks the side of the transport (`📍 Choose the side on the board`), or lets the game pick the side towards the objective. The game sets the models up on rings around the hull, nearest the chosen point first (`disembarkSpot`).
 
+**Asking before getting out into the open.** In 6 of the 17 analysed battles infantry got out in the open and was shot down. So a disembark first asks “Really get out here with …?” when `disembarkWarning` (`src/game/disembarkAdvice.ts`) finds that:
+
+- the enemies that could shoot the unit there would together take at least half of its wounds, on average (`EXPOSED_SHARE`);
+- or, for a Rapid disembark, the unit has guns but nobody to shoot from there. After a Tactical one it can still move into range.
+
+The dialog names the enemies that can shoot the unit and the wounds they would take if all of them do, those with a 50% chance or more to charge it, and whether the unit can still move. The numbers are those of the [move preview](move-preview.md). “Choose another side” (the default) goes back to the choice of the spot, “Get out anyway” gets out. The check sits in the store's `dispatch` next to the [charge question](charge-forecast.md): it is skipped in the «minimal» mode and with the hints of the tabletop mode off, and the AI never goes through it.
+
 ## A destroyed transport
 After any command, every destroyed transport with passengers triggers an **Emergency Disembark**:
 

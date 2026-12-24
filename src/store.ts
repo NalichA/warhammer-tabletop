@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { AiDecision, AiLevel } from './game/ai/ai'
 import { advanceWarning } from './game/advanceAdvice'
+import { disembarkWarning } from './game/disembarkAdvice'
 import { chargeWarning } from './game/chargeAdvice'
 import { aiEmbark, carryProblem, disembarkSpot, embark, emptyDedicated, leaveBeforeBattle } from './game/rules/transports'
 import { aiReserves, arrivalSpot, fromReserve, reserveProblem, toReserve } from './game/rules/reserves'
@@ -146,9 +147,11 @@ interface Store {
   aimTargetId: string | null
   /** a question before an action that usually wastes a unit: a charge the forecast advises against (chargeAdvice.ts
    * chargeWarning; no `kind`), an Advance that costs the unit its shooting (advanceAdvice.ts, kind 'advance'), or the
-   * start of the battle with an empty Dedicated Transport (kind 'start', `unitId` is the transport) */
-  chargeConfirm: { unitId: string; why: string[]; kind?: 'advance' | 'start' } | null
-  /** the player confirmed that action: the next declareCharge of this unit (or declareAdvance, as `advance:<id>`) goes through */
+   * start of the battle with an empty Dedicated Transport (kind 'start', `unitId` is the transport), or getting out of a
+   * transport into the open (disembarkAdvice.ts, kind 'disembark', `cmd` is that action) */
+  chargeConfirm: { unitId: string; why: string[]; kind?: 'advance' | 'start' | 'disembark'; cmd?: Command } | null
+  /** the player confirmed that action: the next declareCharge of this unit (or declareAdvance, as `advance:<id>`, or
+   * disembark, as `disembark:<id>`) goes through */
   chargeOk: string | null
   /** answer the question: true does it anyway, false drops it */
   confirmCharge: (go: boolean) => void
@@ -748,6 +751,13 @@ export const useStore = create<Store>((set, get) => {
       if (go) get().finishDeployment(true)
       return
     }
+    if (c?.kind === 'disembark') {
+      set({ chargeConfirm: null, chargeOk: go ? `disembark:${c.unitId}` : null })
+      if (go && c.cmd) get().dispatch(c.cmd)
+      // “Choose another side”: the next click on the board sets the unit up there
+      else get().startDisembark(c.unitId)
+      return
+    }
     set({ chargeConfirm: null, chargeOk: go && c ? (c.kind === 'advance' ? `advance:${c.unitId}` : c.unitId) : null })
     if (go && c) get().dispatch(c.kind === 'advance' ? { type: 'declareAdvance', unitId: c.unitId } : { type: 'declareCharge', unitId: c.unitId })
   },
@@ -801,6 +811,17 @@ export const useStore = create<Store>((set, get) => {
         const warning = unit && advanceWarning(game, unit)
         if (warning) {
           set({ chargeConfirm: { kind: 'advance', unitId: cmd.unitId, why: warning.why } })
+          return false
+        }
+      }
+    }
+    // getting out of a transport where the unit is shot down or has nobody to shoot: ask first too
+    if (cmd.type === 'disembark' && settings.explain !== 'minimal' && !(settings.tabletop && settings.hideHints) && validate(game, cmd).ok) {
+      if (get().chargeOk === `disembark:${cmd.unitId}`) set({ chargeOk: null })
+      else {
+        const warning = disembarkWarning(game, cmd.unitId, cmd.positions)
+        if (warning) {
+          set({ chargeConfirm: { kind: 'disembark', unitId: cmd.unitId, why: warning.why, cmd } })
           return false
         }
       }

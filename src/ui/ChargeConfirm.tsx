@@ -4,7 +4,7 @@ import { tr } from '../i18n/index'
 import { useStore } from '../store'
 
 /** A question before an action that usually wastes a unit: “Really charge?” (chargeAdvice.ts chargeWarning),
- * “Really Advance?” (advanceAdvice.ts) or “Start with an empty transport?”. “Cancel” is the default, so Enter does not
+ * “Really Advance?” (advanceAdvice.ts), “Really get out here?” (disembarkAdvice.ts) or “Start with an empty transport?”. “Cancel” is the default, so Enter does not
  * throw a unit away. */
 export function ChargeConfirm() {
   const c = useStore((s) => s.chargeConfirm)
@@ -13,7 +13,7 @@ export function ChargeConfirm() {
   const cancel = useRef<HTMLButtonElement>(null)
   useEffect(() => cancel.current?.focus(), [c])
   if (!c || !game) return null
-  const unit = findUnit(game, c.unitId)
+  const unit = findUnit(game, c.unitId) ?? game.embarked?.find((u) => u.id === c.unitId)
   const text = {
     charge: {
       title: tr('Really charge with “{name}”?', { name: unit?.name }),
@@ -26,6 +26,12 @@ export function ChargeConfirm() {
       note: tr('Advance when the unit has nothing to shoot at anyway, or must reach an objective this turn.'),
       cancel: tr('Cancel'),
       go: tr('Advance anyway'),
+    },
+    disembark: {
+      title: tr('Really get out here with “{name}”?', { name: unit?.name }),
+      note: tr('Wounds are averages, if the enemy stays in place. Inside the transport the unit cannot be shot.'),
+      cancel: tr('Choose another side'),
+      go: tr('Get out anyway'),
     },
     start: {
       title: tr('Start the battle with an empty transport?'),
